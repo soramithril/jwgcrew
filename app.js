@@ -30,7 +30,8 @@ const CHECKLIST = {
   landscape: ['Trash', 'Cut', 'Trim', 'Beds', 'Leaves'],
   junk: [],
 };
-const EARLY_MIN = 5, TOLERANCE_MIN = 10, LUNCH_REMIND = 285;
+const EARLY_MIN = 5, TOLERANCE_MIN = 10;
+const RATE = 25; // practice pay rate, $/h. Lunch is paid by default; only a rare unpaid break comes off.
 const REASONS = ['At the dump', "Barb OK'd it", 'Truck broke down', 'Other'];
 
 const fresh = () => ({
@@ -139,9 +140,6 @@ function dayOf(id) {
     if (choice !== 'phone') { paidOut = back; suggested = choice !== 'truck'; }
     if (!choice) flags.push({ code: 'truck_mismatch', level: 'warn', title: 'Clock-out later than the truck', text: `Clocked out ${fmt(s.outAt)}, but ${truck(tid).name} was back in the yard at ${fmt(back)} (${s.outAt - back} min earlier).`, acts: [[`Pay to ${fmt(back)} (truck)`, `pay:${id}:truck`, 'go'], [`Pay to ${fmt(s.outAt)} (phone)`, `pay:${id}:phone`]] });
   }
-  const worked = (s.outAt ?? st.now) - s.inAt;
-  if (worked > 300 && s.lunchMin < 30 && !s.lunch)
-    add('no_lunch', 'warn', 'No 30-minute lunch', `On the clock ${dur(worked)} with ${s.lunchMin ? s.lunchMin + ' min' : 'no'} lunch. Ontario needs 30 min after 5 hours.`);
   for (const c of crews) if (c.shopDay) {
     const moved = st.yard.filter(e => e.kind === 'exit' && e.at >= c.start && (c.end == null || e.at <= c.end));
     if (moved.length) add(`shopmove_${c.id}`, 'info', 'Truck left on a shop day', `${moved.map(e => `${truck(e.truck).name} left the yard at ${fmt(e.at)}`).join(', ')}.`);
@@ -196,7 +194,7 @@ function renderBar() {
       <li>Set Jake to Driving, +5 min, clock in. He's warned, and Barb sees a flag.</li>
       <li>Start over. Jake at the Shop, clock in, pick Sam and Riley and a truck.</li>
       <li>Switch to Sam: he gets "Jake put you on his crew". Riley wasn't clocked in, so Jake clocked him in, and Riley has to confirm.</li>
-      <li>Move Jake to Maple Ridge, tick the checklist, take lunch, come back to the Shop.</li>
+      <li>Move Jake to Maple Ridge, tick the checklist, come back to the Shop. Lunch is paid, so there's nothing to tap for it.</li>
       <li>Jake clocks out right away, Sam 30 min later. Look at Barb: Sam's pay suggests the truck time.</li>
       <li>Try Alex as lead with "No truck, working at the shop" for a shop day.</li>
     </ol></details>
@@ -246,9 +244,10 @@ function phone() {
     return top + `<h2>Done for today</h2>
       <div class="card good">
         <div class="row"><span>Clocked in</span><b>${fmt(s.inAt)}</b></div>
-        <div class="row"><span>Lunch</span><b>${lunch ? lunch + ' min' : 'none'}</b></div>
+        <div class="row"><span>Lunch</span><b>${lunch ? `paid, plus ${lunch} min unpaid break` : 'paid'}</b></div>
         <div class="row"><span>Clocked out</span><b>${fmt(s.outAt)}</b></div>
-        <div class="row"><span>Today</span><b>${dur(s.outAt - s.inAt - lunch)}</b></div></div>
+        <div class="row"><span>Today</span><b>${dur(s.outAt - s.inAt - lunch)}</b></div>
+        <div class="row"><span>Earned today</span><b>≈ $${Math.round((s.outAt - s.inAt - lunch) / 60 * RATE)}</b></div></div>
       <p class="muted">If anything was off, Barb fixes it and you'll see why here.</p>${sites(id)}`;
   }
 
@@ -267,20 +266,19 @@ function phone() {
   // on the clock
   const worked = st.now - s.inAt - s.lunchMin - (s.lunch ? st.now - s.lunchAt : 0);
   const crew = openCrewOf(id);
-  const lunchDue = !s.lunch && s.lunchMin < 30 && st.now - s.inAt >= LUNCH_REMIND;
   return top + `
-    <div><div class="muted">On the clock since ${fmt(s.inAt)}</div><div class="timer">${dur(worked)}</div></div>
+    <div><div class="muted">On the clock since ${fmt(s.inAt)}</div><div class="timer">${dur(worked)}</div>
+    <div class="muted" style="margin-top:4px">Earned today <b style="color:var(--ink)">≈ $${Math.round(worked / 60 * RATE)}</b> · lunch is paid</div></div>
     ${whereLine}
     <div class="card"><div class="row"><span>Crew</span><b>${crew ? esc(crewLabel(crew)) : 'Not on a crew'}</b></div>
     ${crew && crew.lead !== id ? `<div class="row"><span>Your answer</span><span class="pill ${crew.members[id] === 'yes' ? 'p-ok' : 'p-org'}">${crew.members[id] === 'yes' ? 'Confirmed' : 'Not answered'}</span></div>` : ''}</div>
     ${crewCard(id)}
-    ${lunchDue ? `<div class="card warn"><b>Time for lunch.</b> You're coming up on 5 hours. Take 30 minutes.</div>` : ''}
     ${siteCard(id)}
-    ${s.lunch ? `<div class="card"><b>On lunch since ${fmt(s.lunchAt)}</b> · ${st.now - s.lunchAt} min</div>` : ''}
+    ${s.lunch ? `<div class="card warn"><b>On an unpaid break since ${fmt(s.lunchAt)}</b> · ${st.now - s.lunchAt} min</div>` : ''}
     <div class="spacer"></div>
     ${me.lead && ledCrew(id) ? `<button class="link" data-a="crewchanged">Crew changed</button>` : ''}
     ${me.lead && !ledCrew(id) ? `<button class="link" data-a="pickcrew">Pick my crew</button>` : ''}
-    <button class="big ghost sm" data-a="${s.lunch ? 'lunchend' : 'lunchstart'}">${s.lunch ? 'End lunch' : 'Start lunch'}</button>
+    ${s.lunch ? `<button class="big sm" data-a="lunchend">End break, back to work</button>` : `<button class="link" data-a="lunchstart">Unpaid break (slow day only)</button>`}
     <button class="big red" data-a="clockout" ${s.lunch ? 'disabled' : ''}>Clock out</button>`;
 }
 
@@ -390,7 +388,7 @@ function office() {
   const days = PEOPLE.map(p => ({ p, d: dayOf(p.id) }));
   const live = PEOPLE.map(p => {
     const s = clockState(p.id), c = openCrewOf(p.id) || (s.inAt != null ? lastCrewOf(p.id) : null);
-    const status = s.done ? `<span class="pill p-g">Done ${fmt(s.outAt)}</span>` : s.lunch ? `<span class="pill p-org">Lunch</span>` : s.on ? `<span class="pill p-ok">On since ${fmt(s.inAt)}</span>` : st.now > p.start ? `<span class="pill p-bad">Not in · due ${fmt(p.start)}</span>` : `<span class="pill p-g">Due ${fmt(p.start)}</span>`;
+    const status = s.done ? `<span class="pill p-g">Done ${fmt(s.outAt)}</span>` : s.lunch ? `<span class="pill p-org">Unpaid break</span>` : s.on ? `<span class="pill p-ok">On since ${fmt(s.inAt)}</span>` : st.now > p.start ? `<span class="pill p-bad">Not in · due ${fmt(p.start)}</span>` : `<span class="pill p-g">Due ${fmt(p.start)}</span>`;
     return `<tr><td><b>${p.name}</b></td><td>${status}</td><td>${s.on ? esc(PLACES[st.place[p.id]].short) : '—'}</td><td>${c ? esc(crewLabel(c)) : '—'}</td></tr>`;
   }).join('');
   const flags = days.flatMap(({ p, d }) => d ? d.flags.map(f => ({ p, f })) : []);
@@ -399,7 +397,7 @@ function office() {
   const flagHtml = flags.length ? flags.map(({ p, f }) => `<div class="flag ${f.level === 'bad' ? 'bad' : f.level === 'info' ? 'info' : ''}">
       <b>${p.name}: ${esc(f.title)}</b><span class="muted">${esc(f.text)}</span>
       <div class="acts">${f.acts.map(([l, a, cls]) => `<button class="${cls || ''}" data-a="${a.split(':')[0]}" data-v="${a.slice(a.indexOf(':') + 1)}">${esc(l)}</button>`).join('')}</div></div>`).join('') : '<div class="empty">Nothing needs a look. ✓</div>';
-  const rows = days.filter(x => x.d).map(({ p, d }) => `<tr><td><b>${p.name}</b></td><td>${fmt(d.s.inAt)}</td><td>${d.s.lunchMin ? d.s.lunchMin + 'm' : '—'}</td>
+  const rows = days.filter(x => x.d).map(({ p, d }) => `<tr><td><b>${p.name}</b></td><td>${fmt(d.s.inAt)}</td><td>${d.s.lunchMin ? d.s.lunchMin + 'm' : 'paid'}</td>
       <td>${d.s.outAt != null ? fmt(d.s.outAt) : '—'}</td><td>${d.tid ? `${d.tid} ${d.back != null ? fmt(d.back) : '—'}` : d.crew ? 'shop day' : '—'}</td>
       <td><b>${d.paid != null ? dur(d.paid) : 'on clock'}</b>${d.suggested ? '<br><span class="pill p-org">truck time</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nobody has clocked in yet.</td></tr>';
   const yard = st.yard.length ? st.yard.map(e => `<div class="row"><span>${truck(e.truck).name}</span><span>${e.kind === 'exit' ? 'Left the yard' : 'Back in the yard'}</span><b>${fmt(e.at)}</b></div>`).join('') : '<div class="empty">Every truck is still parked at the shop.</div>';
@@ -412,7 +410,7 @@ function office() {
     <div class="grid">
       <section><h3>Right now</h3><table><tr><th>Name</th><th>Status</th><th>Where</th><th>Crew</th></tr>${live}</table></section>
       <section><h3>Needs a look ${flags.length ? `<span class="pill p-org">${flags.length}</span>` : ''}</h3>${flagHtml}</section>
-      <section><h3>Today's hours</h3><table><tr><th>Name</th><th>In</th><th>Lunch</th><th>Out</th><th>Truck back</th><th>Paid</th></tr>${rows}</table>
+      <section><h3>Today's hours</h3><table><tr><th>Name</th><th>In</th><th>Break</th><th>Out</th><th>Truck back</th><th>Paid</th></tr>${rows}</table>
         <p class="muted">Paid time uses when the truck got back in the yard if the phone clock-out is more than ${TOLERANCE_MIN} min later.</p></section>
       <section><h3>Trucks (Geotab)</h3>${yard}<h3 style="margin-top:14px">Sites</h3>${visits}</section>
     </div></div>`;

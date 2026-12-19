@@ -12,13 +12,16 @@ const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform 
 const STANDALONE = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
 const ui = {
-  view: 'loading', // install, loading, names, confirm, pending, revoked, home, location, away, clockout, reason, done, hours
+  view: 'loading', // install, loading, names, confirm, pending, revoked, home, truck, location, away, clockout, reason, done, hours, snow, timeoff, timeoff-new
   me: null, names: [], pick: null,
   busy: '', err: '',
-  punch: null,     // {kind, id, pos, dist, shiftIn} for the tap in progress
+  punch: null,     // {kind, id, pos, dist, shiftIn, truck} for the tap in progress
   reasonFor: null, // {punch, kind} waiting for a note
   reason: '', other: '',
   week: null, weekStart: null, done: null, locCode: 0,
+  truckFor: 'in', truckPick: null,  // truck screen: 'in' = clock in, 'switch' = switch mid-shift
+  snow: null, snowLeft: false, snowOpen: null, // snow list: {loading} | {none} | the tc_snow_list result
+  to: null,        // time off form {start, end, endSet, kind, note}
 };
 
 // ---------- formatting ----------
@@ -40,6 +43,9 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const addDays = (s, n) => { const d = new Date(s + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const sunday = s => addDays(s, -new Date(s + 'T12:00:00Z').getUTCDay());
 const monthDay = s => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+const dayName = s => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' });
+const dayRange = (a, b) => a === b ? `${dayName(a)} ${monthDay(a)}` : `${dayName(a)} ${monthDay(a)} – ${dayName(b)} ${monthDay(b)}`; // Thu Dec 24 – Sat Dec 26
+const mins = (a, b = Date.now()) => Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000));
 
 // ---------- talking to the database ----------
 async function rpc(fn, args) {
@@ -102,9 +108,32 @@ function metresFromShop(c) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+// ---------- trucks ----------
+// The pick list: Barb's visible trucks, then "No truck" last.
+const truckList = () => ui.me.trucks.concat([{ id: 'none', name: 'No truck (shop / yard)' }]);
+const truckName = () => ui.me.shift.truck ? ui.me.shift.truck.name : 'No truck';
+
+function showTrucks(kind) {
+  const ids = truckList().map(t => t.id);
+  ui.truckFor = kind; ui.err = '';
+  // Clock in: last truck pre-picked so most days it's one tap. Switch: start on the truck they're in now.
+  const pre = kind === 'in' ? ui.me.last_truck : (ui.me.shift.truck ? ui.me.shift.truck.id : 'none');
+  ui.truckPick = ids.includes(pre) ? pre : null;
+  ui.view = 'truck'; render();
+}
+
+async function setTruck() {
+  ui.err = ''; ui.busy = 'Saving…'; render();
+  try {
+    ui.me = await rpc('tc_set_truck', { p_device_key: DEVICE, p_truck: ui.truckPick });
+    ui.view = 'home';
+  } catch (e) { ui.err = e.message; }
+  ui.busy = ''; render();
+}
+
 async function startPunch(kind) {
   ui.err = '';
-  ui.punch = { kind, id: crypto.randomUUID(), shiftIn: ui.me.shift && ui.me.shift.clock_in };
+  ui.punch = { kind, id: crypto.randomUUID(), shiftIn: ui.me.shift && ui.me.shift.clock_in, truck: kind === 'clock_in' ? ui.truckPick : null };
   ui.busy = 'Finding where you are…'; render();
   try {
     ui.punch.pos = await locate();
@@ -126,7 +155,7 @@ async function sendPunch() {
   try {
     const res = await rpc('tc_punch', {
       p_device_key: DEVICE, p_kind: p.kind, p_lat: c.latitude, p_lng: c.longitude,
-      p_accuracy_m: Math.round(c.accuracy), p_client_id: p.id, p_reason: null,
+      p_accuracy_m: Math.round(c.accuracy), p_client_id: p.id, p_reason: null, p_truck: p.truck,
     });
     ui.busy = ''; ui.me = res.me;
     if (res.needs_reason) {
@@ -172,6 +201,78 @@ async function showHours(start) {
   render();
 }
 
+// ---------- snow site list (snow or salt call-out) ----------
+const SNOWY = () => ui.me.callout && ['snow', 'salt'].includes(ui.me.callout.kind);
+const CALLOUT = { snow: 'Snow call-out', salt: 'Salt call-out', other: 'Call-out' };
+const SNOW_GROUPS = [
+  ['E', 'Downtown & East End', '#00732e'], ['N', 'North End', '#2563eb'], ['W', 'West End', '#9333ea'],
+  ['A', 'Essa & Ardagh', '#db2777'], ['SB', 'South End · Bayview side', '#ea580c'], ['SV', 'South End · Veterans side', '#0891b2'],
+];
+
+function showSnow() {
+  ui.view = 'snow'; ui.err = ''; ui.snow = { loading: true }; ui.snowOpen = null; render();
+  loadSnow();
+}
+
+async function loadSnow() {
+  try {
+    ui.snow = (await rpc('tc_snow_list', { p_device_key: DEVICE })) || { none: true };
+    ui.err = '';
+  } catch (e) { ui.err = e.message; }
+  if (ui.view === 'snow') render();
+}
+
+async function salted(id) {
+  ui.err = ''; ui.busy = 'Saving…'; render();
+  try { ui.snow = await rpc('tc_snow_tap', { p_device_key: DEVICE, p_location_id: id }); } catch (e) { ui.err = e.message; }
+  ui.busy = ''; render();
+}
+
+// ---------- time off ----------
+function newTimeoff() {
+  const today = ymd(Date.now());
+  ui.to = { start: today, end: today, endSet: false, kind: null, note: '' };
+  ui.err = ''; ui.view = 'timeoff-new'; render();
+}
+const toReady = () => ui.to.start && ui.to.end && ui.to.end >= ui.to.start && ui.to.kind;
+
+async function sendTimeoff() {
+  const t = ui.to;
+  ui.err = ''; ui.busy = 'Sending to Barb…'; render();
+  try {
+    ui.me = await rpc('tc_timeoff_request', { p_device_key: DEVICE, p_start: t.start, p_end: t.end, p_kind: t.kind, p_note: t.note.trim() || null });
+    ui.view = 'timeoff';
+  } catch (e) { ui.err = e.message; }
+  ui.busy = ''; render();
+}
+
+async function cancelTimeoff(id) {
+  if (!confirm('Cancel this time off request?')) return;
+  ui.err = ''; ui.busy = 'Cancelling…'; render();
+  try { ui.me = await rpc('tc_timeoff_cancel', { p_device_key: DEVICE, p_id: id }); } catch (e) { ui.err = e.message; }
+  ui.busy = ''; render();
+}
+
+// ---------- reminders (web push) ----------
+// Asked with a button, never on load. On iPhone this only works from the Home Screen app, which the app already requires.
+const PUSH = 'PushManager' in window && 'Notification' in window;
+const urlBase64ToUint8Array = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+async function turnOnPush() {
+  ui.err = ''; ui.busy = 'Turning on reminders…'; render();
+  try {
+    if (await Notification.requestPermission() === 'granted') {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(ui.me.push_key) }).catch(() => {
+        throw new Error("This phone couldn't turn on reminders. Try again later.");
+      })).toJSON();
+      await rpc('tc_push_subscribe', { p_device_key: DEVICE, p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth });
+      localStorage.setItem('jwgcrew.push', 'on');
+    }
+  } catch (e) { ui.err = e.message; }
+  ui.busy = ''; render();
+}
+
 // ---------- screens ----------
 const fel = (name, cls = '') => `<img class="fel ${cls}" src="fellows/${name}.webp" alt="">`;
 const hero = (name, tone, kick, title, sub = '') =>
@@ -183,12 +284,32 @@ const btn = (act, label, cls = '', dis = false) => `<button class="btn ${cls}" d
 const ICON = {
   clock: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>',
   cal: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M4 10h16M9 3v4M15 3v4"></path></svg>',
+  snow: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"></path></svg>',
+  sun: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>',
 };
-const tabs = on => `<nav class="tabs" aria-label="App sections">
-  <button class="tab ${on === 'clock' ? 'on' : ''}" data-act="tab-clock">${ICON.clock}Clock</button>
-  <button class="tab ${on === 'hours' ? 'on' : ''}" data-act="tab-hours">${ICON.cal}My hours</button></nav>`;
+const tab = (on, id, icon, label) => `<button class="tab ${on === id ? 'on' : ''}" data-act="tab-${id}">${icon}${label}</button>`;
+const tabs = on => `<nav class="tabs" aria-label="App sections">${tab(on, 'clock', ICON.clock, 'Clock')}${SNOWY() ? tab(on, 'snow', ICON.snow, 'Snow sites') : ''}${
+  tab(on, 'hours', ICON.cal, 'My hours')}${tab(on, 'timeoff', ICON.sun, 'Time off')}</nav>`;
 const shiftText = t => t ? (t.end ? `${hm(t.start)} – ${hm(t.end)}` : hm(t.start)) : 'Not on the schedule';
 const KIND = { clock_in: 'Clocked in', clock_out: 'Clocked out', break_start: 'Break started', break_end: 'Break ended' };
+const punchText = p => p.kind === 'truck'
+  ? `Switched to ${p.truck === 'No truck' ? 'no truck' : esc(p.truck)} at ${dayTime(p.at)}`
+  : `${KIND[p.kind]} ${dayTime(p.at)}${p.kind === 'clock_in' && p.truck ? ` · ${esc(p.truck)}` : ''}`;
+
+const calloutCard = () => {
+  const c = ui.me.callout;
+  return c ? `<div class="card good"><h3>${CALLOUT[c.kind]} · come in for ${dayTime(c.starts_at)}</h3>${c.note ? `<p>${esc(c.note)}</p>` : ''}</div>` : '';
+};
+// One-time "Get reminders" card. Gone once it's on; if the phone said no, one line on how to turn it on.
+const pushCard = () => {
+  if (!PUSH) return '';
+  const p = Notification.permission;
+  if (p === 'denied') return `<p class="muted">Reminders are off on this phone. To turn them on: ${IOS
+    ? '<b>Settings</b>, <b>Notifications</b>, <b>JWG Crew</b>, then <b>Allow Notifications</b>.'
+    : `in Chrome tap <b>⋮</b>, <b>Settings</b>, <b>Site settings</b>, <b>Notifications</b>, and allow <b>${esc(location.host)}</b>.`}</p>`;
+  if (p === 'granted' && localStorage.getItem('jwgcrew.push') === 'on') return '';
+  return `<div class="card"><h3>Get reminders on this phone</h3><p class="muted" style="margin:0 0 10px">Like "Still on the clock?", call-outs, and Barb's answer on time off.</p>${btn('push', 'Turn on reminders', 'sm')}</div>`;
+};
 
 const SCREENS = {
   loading: () => `<div class="sp"></div>${ui.err ? '' : '<p class="muted ctr">Loading…</p>'}${SP()}${ui.err ? btn('reload', 'Try again') : ''}`,
@@ -226,14 +347,17 @@ const SCREENS = {
   home: () => {
     const me = ui.me, now = Date.now(), note = missingNote();
     const noteCard = note ? `<div class="card warn"><h3>Barb needs a quick note</h3><p class="muted" style="margin:0 0 10px">About your ${note.kind === 'clock_in' ? 'clock-in' : 'clock-out'} at ${dayTime(note.at)}, away from the shop.</p>${btn('note', 'Add a note', 'org sm')}</div>` : '';
-    const punches = me.punches.length ? `<div class="card"><h3>Your punches</h3>${me.punches.map(p => `<div class="row"><span>${KIND[p.kind]} ${dayTime(p.at)}</span>${
+    const punches = me.punches.length ? `<div class="card"><h3>Your punches</h3>${me.punches.map(p => `<div class="row"><span>${punchText(p)}</span>${
       p.status === 'pending' ? '<span class="pill p-org">Barb checks</span>' : p.status === 'rejected' ? '<span class="pill p-bad">Not counted</span>' : '<span class="pill p-ok">OK</span>'}</div>`).join('')}</div>` : '';
 
     if (me.state === 'on') {
       const since = new Date(me.shift.clock_in);
       return timerHero('wheel', 'green', `On the clock since ${dayTime(since)}`, now - since - me.shift.break_min * 60000, 'Lunch is paid') + noteCard + `
-        <div class="card">${row("Today's shift", shiftText(me.today))}${row('This week so far', hrs(me.week_hours))}</div>
-        ${punches}${SP()}
+        <div class="card">${row("Today's shift", shiftText(me.today))}
+          <div class="row"><span>Truck</span><span class="rt"><b>${esc(truckName())}</b><button class="link in" data-act="switch-truck">Switch truck</button></span></div>
+          ${row('This week so far', hrs(me.week_hours))}
+          ${me.shift.truck_back ? `<p class="muted">Truck back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
+        ${pushCard()}${punches}${SP()}
         <button class="link" data-act="break_start">Unpaid break (slow day only)</button>
         ${btn('clock_out', 'Clock out', 'red')}` + tabs('clock');
     }
@@ -246,20 +370,33 @@ const SCREENS = {
         ${btn('clock_out', 'Clock out', 'red')}` + tabs('clock');
     }
     const t = me.today, opens = t && new Date(t.opens_at);
-    if (t && now < opens) {
+    if (t && now < opens && !me.callout) { // a call-out opens the clock, so no early stop then
       const [h, m] = t.start.split(':').map(Number), [oh, om] = fHm.format(opens).split(':').map(Number);
       const early = ((h * 60 + m) - (oh * 60 + om) + 1440) % 1440; // a midnight start opens the evening before
       return hero('gauge', 'slate', `${greet()}, ${esc(first())}`, `Opens at ${time(opens)}`, `Your shift starts at ${hm(t.start)}.`) + noteCard + `
         <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
-        ${SP()}
+        ${pushCard()}${SP()}
         ${btn('', `Opens at ${time(opens)}`, 'off', true)}
         <p class="muted ctr">You can clock in ${early} minutes before your start.</p>` + tabs('clock');
     }
-    return hero('shop', 'green', `${greet()}, ${esc(first())}`, 'Ready when you are', t ? '' : "You're not on the schedule today. You can still clock in.") + noteCard + `
+    const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'shop';
+    return hero(look, 'green', `${greet()}, ${esc(first())}`, 'Ready when you are', t || c ? '' : "You're not on the schedule today. You can still clock in.") + noteCard + calloutCard() + `
       <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
-      ${punches}${SP()}
+      ${pushCard()}${punches}${SP()}
       ${btn('clock_in', 'Clock in')}
       <p class="muted ctr">Clock-in only counts at the shop.</p>` + tabs('clock');
+  },
+
+  truck: () => {
+    const sw = ui.truckFor === 'switch';
+    return hero('jwg-truck', 'green', sw ? 'Switch truck' : 'Clock in', sw ? 'Which truck now?' : 'Which truck today?',
+      sw ? `Now: ${esc(truckName())}` : "Pick the truck you're in.") + `
+      <div class="names">${truckList().map(t => `<button class="who ${ui.truckPick === t.id ? 'on' : ''}" data-act="truck-pick" data-id="${esc(t.id)}"><b>${esc(t.name)}</b>${
+        ui.truckPick === t.id ? '<span class="sp"></span><span class="tick">✓</span>' : ''}</button>`).join('')}</div>
+      ${SP()}
+      <div class="dock">${btn('home', 'Cancel', 'ghost sm')}${sw
+        ? btn('truck-switch', 'Switch truck', '', !ui.truckPick || ui.truckPick === (ui.me.shift.truck ? ui.me.shift.truck.id : 'none'))
+        : btn('truck-go', 'Clock in', '', !ui.truckPick)}</div>`;
   },
 
   location: () => {
@@ -336,6 +473,67 @@ const SCREENS = {
       <div class="wk">${btn('prev-week', '‹ Last week', 'ghost sm')}${btn('next-week', 'Next week ›', 'ghost sm', start >= thisWeek)}</div>
       ${SP()}` + tabs('hours');
   },
+
+  // Look and wording from practice/snow.js (snowPhone), which Jake approved.
+  snow: () => {
+    const L = ui.snow;
+    if (L.loading) return hero('snowball', 'sky', 'Snow sites', 'Loading…') + SP() + tabs('snow');
+    if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow call-out right now', 'The list shows up when Barb calls you in for snow or salt.') + SP() + tabs('snow');
+    const salt = L.callout.kind === 'salt', sites = L.sites;
+    const done = sites.filter(s => s.done_at).length, nowCount = sites.filter(s => s.now).length, allDone = sites.length > 0 && done === sites.length;
+    const groups = SNOW_GROUPS.map(([g, name, color]) => {
+      const gs = sites.filter(s => s.group === g);
+      const rows = gs.filter(s => !ui.snowLeft || !s.done_at).map(s => {
+        let right = '<span class="sn-st sn-no">Not yet</span>', cls = '';
+        if (s.now) { const v = s.now[0]; right = `<span class="sn-st sn-now"><i></i>${esc(v.truck)} · ${mins(v.since)}m</span>`; cls = 'now'; }
+        if (s.done_at && !s.now) { right = `<span class="sn-st sn-ok">✓ ${time(s.done_at)}</span>`; cls = 'ok'; }
+        if (s.done_at && s.now) cls = 'ok now';
+        if (!s.done_at && !s.now && s.visits) right = '<span class="sn-st sn-past">Drove past?</span>';
+        const tap = salt && !s.done_at ? `<span class="sn-tap" role="button" data-act="salted" data-id="${esc(s.id)}">Salted</span>` : '';
+        const detail = ui.snowOpen !== s.id ? '' : `<div class="sn-detail">${(s.visits || []).map(v => {
+          const m = v.open ? mins(v.arrive) : v.min;
+          return `<div><b>${esc(v.truck)}</b> · ${time(v.arrive)}${v.open ? ', still there' : `–${time(v.depart)}`} · ${m < 1 ? `${Math.round(m * 60)} sec` : `${Math.round(m)} min`}${
+            v.counts || v.open ? '' : ' <span class="muted">(too short to count)</span>'}</div>`;
+        }).join('')}${s.tapped_by ? `<div><b>Salted</b> · tapped by ${esc(s.tapped_by)}</div>` : ''}${
+          !s.visits && !s.tapped_by ? '<div class="muted">No truck has stopped here yet.</div>' : ''}</div>`;
+        return `<button class="sn-row ${cls}" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${right}${tap}</button>${detail}`;
+      }).join('');
+      return rows ? `<div class="sn-group"><div class="sn-gh"><span style="color:${color}">●</span> ${esc(name)}<span class="muted">${gs.filter(s => s.done_at).length} of ${gs.length}</span></div>${rows}</div>` : '';
+    }).join('');
+    return `<div class="hero sky"><div class="htxt"><div class="kick">${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}</div><h2>${done} of ${sites.length} done</h2>
+        <div class="sub">${allDone ? 'Every site is done.' : `${nowCount ? `${nowCount} being done right now. ` : ''}${salt ? 'Ticks itself. Salters can tap too.' : 'Ticks itself from the trucks.'}`}</div></div>${fel(allDone ? 'sticker' : salt ? 'salt' : 'snowball')}</div>
+      <div class="sn-bar"><i style="width:${sites.length ? (done / sites.length * 100).toFixed(1) : 0}%"></i></div>
+      <div class="chips"><button class="chip ${ui.snowLeft ? '' : 'on'}" data-act="snow-left" data-v="">All sites</button><button class="chip ${ui.snowLeft ? 'on' : ''}" data-act="snow-left" data-v="1">Left to do (${sites.length - done})</button></div>
+      ${groups || '<div class="card good ctr">Nothing left. Go home.</div>'}
+      <p class="muted ctr">Tap a site to see which trucks were there.${salt ? ' "Salted" is optional: for the salters who like to tick as they go.' : ''}${L.synced_at ? `<br>Trucks checked at ${time(L.synced_at)}.` : ''}</p>
+      ${SP()}` + tabs('snow');
+  },
+
+  timeoff: () => {
+    const STATUS = { pending: '<span class="pill p-org">Waiting for Barb</span>', approved: "<span class=\"pill p-ok\">OK'd</span>", denied: "<span class=\"pill p-bad\">Not OK'd</span>" };
+    const list = ui.me.timeoff.map(t => `<div class="to"><div class="row"><span><b>${dayRange(t.start, t.end)}</b> · ${esc(t.kind_label)}</span>${STATUS[t.status]}</div>${
+      t.note ? `<p class="muted">${esc(t.note)}</p>` : ''}${t.decision_note ? `<p class="muted">Barb: ${esc(t.decision_note)}</p>` : ''}${
+      t.status === 'pending' ? `<button class="link in" data-act="to-cancel" data-id="${esc(t.id)}">Cancel this request</button>` : ''}</div>`).join('');
+    return hero('yard-gate', 'green', 'Time off', 'Need a day off?', "Ask here. Barb says OK or not. OK'd days go on the schedule.") + `
+      ${list ? `<div class="card"><h3>Your requests</h3>${list}</div>` : '<p class="muted">No requests yet.</p>'}
+      ${SP()}
+      ${btn('to-new', 'Ask for time off')}` + tabs('timeoff');
+  },
+
+  'timeoff-new': () => {
+    const t = ui.to;
+    return hero('envelope-list', 'slate', 'Time off', 'Ask for time off', 'Barb gets it right away.') + `
+      <div class="card">
+        <label class="fl">First day<input type="date" id="to-start" value="${t.start}" min="${ymd(Date.now())}"></label>
+        <label class="fl">Last day<input type="date" id="to-end" value="${t.end}" min="${t.start}"></label>
+      </div>
+      <div class="lbl">What for?</div>
+      <div class="chips">${ui.me.timeoff_kinds.map(k => `<button class="chip ${t.kind === k.id ? 'on' : ''}" data-act="to-kind" data-id="${esc(k.id)}">${esc(k.label)}</button>`).join('')}</div>
+      <textarea id="to-note" maxlength="300" placeholder="Note for Barb (if you want)">${esc(t.note)}</textarea>
+      ${SP()}
+      ${btn('tab-timeoff', 'Cancel', 'ghost sm')}
+      ${btn('to-send', 'Send to Barb', '', !toReady())}`;
+  },
 };
 
 const km = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
@@ -345,10 +543,12 @@ const reasonReady = () => ui.reason && (ui.reason !== 'Other' || ui.other.trim()
 const SP = () => (ui.err ? `<div class="card bad" role="alert">${esc(ui.err)}</div>` : '') + '<div class="sp"></div>' +
   (ui.busy ? `<p class="muted ctr" role="status">${esc(ui.busy)}</p>` : '');
 
+let shown = '';
 function render() {
   const top = `<div class="top"><span class="brand">JWG Crew</span><span>${time(Date.now())}</span></div>`;
   document.getElementById('app').innerHTML = top + SCREENS[ui.view]();
   if (ui.busy) document.querySelectorAll('#app button').forEach(b => { b.disabled = true; });
+  if (shown !== ui.view) { shown = ui.view; scrollTo(0, 0); } // a new screen starts at the top
 }
 
 // ---------- taps ----------
@@ -357,7 +557,11 @@ const ACTS = {
   names: () => showNames(),
   reload: () => { ui.err = ''; render(); loadMe(); },
   request: () => requestPhone(),
-  clock_in: () => startPunch('clock_in'),
+  clock_in: () => showTrucks('in'),
+  'switch-truck': () => showTrucks('switch'),
+  'truck-pick': el => { ui.truckPick = el.dataset.id; render(); },
+  'truck-go': () => startPunch('clock_in'),
+  'truck-switch': () => setTruck(),
   clock_out: () => startPunch('clock_out'),
   break_start: () => startPunch('break_start'),
   break_end: () => startPunch('break_end'),
@@ -371,22 +575,46 @@ const ACTS = {
   'tab-hours': () => showHours(sunday(ymd(Date.now()))),
   'prev-week': () => showHours(addDays(ui.weekStart, -7)),
   'next-week': () => showHours(addDays(ui.weekStart, 7)),
+  'tab-snow': () => showSnow(),
+  'snow-left': el => { ui.snowLeft = !!el.dataset.v; render(); },
+  'snow-open': el => { ui.snowOpen = ui.snowOpen === el.dataset.id ? null : el.dataset.id; render(); },
+  salted: el => salted(el.dataset.id),
+  'tab-timeoff': () => { ui.err = ''; ui.view = 'timeoff'; render(); loadMe(); },
+  'to-new': () => newTimeoff(),
+  'to-kind': el => { ui.to.kind = el.dataset.id; render(); },
+  'to-send': () => sendTimeoff(),
+  'to-cancel': el => cancelTimeoff(el.dataset.id),
+  push: () => turnOnPush(),
 };
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (el && !el.disabled && ACTS[el.dataset.act]) ACTS[el.dataset.act](el);
 });
-document.addEventListener('input', e => {
-  if (e.target.id !== 'other') return;
-  ui.other = e.target.value;
-  document.querySelector('[data-act="send-reason"]').disabled = !reasonReady();
-});
+function onField(e) {
+  const id = e.target.id, v = e.target.value;
+  if (id === 'other') {
+    ui.other = v;
+    document.querySelector('[data-act="send-reason"]').disabled = !reasonReady();
+    return;
+  }
+  if (!['to-start', 'to-end', 'to-note'].includes(id)) return;
+  const t = ui.to, end = document.getElementById('to-end');
+  if (id === 'to-start') { t.start = v; if (!t.endSet || t.end < v) { t.end = v; end.value = v; } end.min = v; } // last day follows the first
+  if (id === 'to-end') { t.end = v; t.endSet = true; }
+  if (id === 'to-note') t.note = v;
+  document.querySelector('[data-act="to-send"]').disabled = !toReady();
+}
+document.addEventListener('input', onField);
+document.addEventListener('change', onField);
 
-// Keep the clock and timers moving; refresh when the phone comes back to the app.
-setInterval(() => { if (ui.view === 'home' && !ui.busy) render(); }, 15000);
+// Keep the clock and timers moving; refresh when the phone comes back to the app. The snow list reloads every minute while open.
+setInterval(() => { if (['home', 'snow'].includes(ui.view) && !ui.busy) render(); }, 15000);
+setInterval(() => { if (ui.view === 'snow' && !ui.busy) loadSnow(); }, 60000);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && ['home', 'pending'].includes(ui.view) && !ui.busy) loadMe();
+  if (document.visibilityState !== 'visible' || ui.busy) return;
+  if (['home', 'pending', 'timeoff'].includes(ui.view)) loadMe();
+  if (ui.view === 'snow') loadSnow();
 });
 
 // ---------- start ----------

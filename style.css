@@ -199,3 +199,6 @@ pre.mail{white-space:pre-wrap;font:13px/1.5 Inter,sans-serif;background:#f6f8f7;
 .sn-body{display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap;justify-content:center}
 @media (max-width:860px){.sn-body{display:block}}
 .bar.snow .clock,.bar.snow .tchips,.bar.snow .pt{display:none}
+.sn-past{color:#b7791f}
+.sn-tap{font-size:12px;font-weight:800;color:#fff;background:var(--ok);border-radius:9px;padding:5px 9px;margin-left:2px}
+.sn-nights{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}.sn-nights .chip{padding:6px 10px;font-size:13px}

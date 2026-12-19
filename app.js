@@ -201,7 +201,7 @@ function dayOf(id) {
 function render() {
   save();
   renderBar();
-  document.getElementById('stage').innerHTML = st.viewer === 'barb' ? office() : `<div class="ph"><div class="scr">${phone()}</div></div>`;
+  document.getElementById('stage').innerHTML = st.viewer === 'snow' ? snowStage() : st.viewer === 'barb' ? office() : `<div class="ph"><div class="scr">${phone()}</div></div>`;
   // little fellows pop in only when they're new on screen, not on every tap
   const now = [...document.querySelectorAll('#stage .fellow')].map(i => i.getAttribute('src'));
   document.querySelectorAll('#stage .fellow').forEach(i => { if (shown.includes(i.getAttribute('src'))) i.classList.add('still'); });
@@ -217,9 +217,10 @@ function needsMe(id) {
 function renderBar() {
   const v = st.viewer, isBarb = v === 'barb';
   const who = PEOPLE.map(p => `<button class="c ${v === p.id ? 'on' : ''}" data-a="view" data-v="${p.id}">${p.name}${p.lead ? ' (lead)' : ''}${needsMe(p.id) ? '<span class="dot"></span>' : ''}</button>`).join('')
-    + `<button class="c ${isBarb ? 'on' : ''}" data-a="view" data-v="barb">Barb (office)</button>`;
+    + `<button class="c ${isBarb ? 'on' : ''}" data-a="view" data-v="barb">Barb (office)</button>`
+    + `<button class="c ${v === 'snow' ? 'on' : ''}" data-a="view" data-v="snow">❄ Snow site list</button>`;
   let where = '';
-  if (!isBarb) {
+  if (!isBarb && v !== 'snow') {
     const c = openCrewOf(v);
     const rides = c && c.truck;
     where = `<div class="lab">Where is ${person(v).name} right now?</div>
@@ -228,13 +229,14 @@ function renderBar() {
   }
   const bar = document.getElementById('bar');
   bar.classList.toggle('min', !!st.min);
+  bar.classList.toggle("snow", v === "snow");
   bar.innerHTML = `
     <div class="head"><span class="tag">Practice mode</span><button class="fold" data-a="fold">${st.min ? 'Show controls ▾' : 'Hide ▴'}</button></div>
     <div class="more"><h1>JWG Crew time clock</h1>
     <p>Made-up crew, trucks and clock. Nothing here touches real data or real pay.</p>
-    <div class="lab">Pretend time</div></div>
-    <div class="clock"><span class="num">${fmt(st.now)}</span><span class="minwho">${isBarb ? 'Barb' : person(v).name} · ${isBarb ? 'office' : PLACES[st.place[v]].short}</span></div>
-    <div class="more"><div class="chips" style="margin-top:6px">
+    <div class="lab pt">Pretend time</div></div>
+    <div class="clock"><span class="num">${fmt(st.now)}</span><span class="minwho">${isBarb ? 'Barb · office' : v === 'snow' ? 'Snow list · use the storm time on the right' : `${person(v).name} · ${PLACES[st.place[v]].short}`}</span></div>
+    <div class="more"><div class="chips tchips" style="margin-top:6px">
       <button class="c" data-a="time" data-v="-5">−5 min</button><button class="c" data-a="time" data-v="5">+5 min</button>
       <button class="c" data-a="time" data-v="15">+15 min</button><button class="c" data-a="time" data-v="60">+1 hour</button></div>
     <div class="lab">Look at the app as</div>
@@ -648,4 +650,5 @@ document.addEventListener('click', e => {
   if (!async) render();
 });
 
-render();
+// snow.js loads after this file, so draw once both are in
+window.addEventListener("DOMContentLoaded", render);

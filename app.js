@@ -40,7 +40,7 @@ const CHECKLIST = {
   junk: [],
 };
 const EARLY_MIN = 5, TOLERANCE_MIN = 10;
-const RATE = 25; // practice pay rate, $/h. Lunch is paid by default; only a rare unpaid break comes off.
+// Lunch is paid by default; only a rare unpaid break comes off. No pay amounts are ever shown in the app (Jake, 2026-12-18).
 const REASONS = ['At the dump', "Barb OK'd it", 'Truck broke down', 'Other'];
 
 const fresh = () => ({
@@ -292,8 +292,7 @@ function phone() {
         <div class="row"><span>Clocked in</span><b>${fmt(s.inAt)}</b></div>
         <div class="row"><span>Lunch</span><b>${lunch ? `paid, plus ${lunch} min unpaid break` : 'paid'}</b></div>
         <div class="row"><span>Clocked out</span><b>${fmt(s.outAt)}</b></div>
-        <div class="row"><span>Today</span><b>${dur(s.outAt - s.inAt - lunch)}</b></div>
-        <div class="row"><span>Earned today</span><b>≈ $${Math.round((s.outAt - s.inAt - lunch) / 60 * RATE)}</b></div></div>
+        <div class="row"><span>Today</span><b>${dur(s.outAt - s.inAt - lunch)}</b></div></div>
       <p class="muted">If anything was off, Barb fixes it and you'll see why here.</p>${(() => { const c = lastCrewOf(id); return c && c.truck ? truckDayHtml(c, c.lead === id) : ''; })()}${sites(id)}`;
   }
 
@@ -314,7 +313,7 @@ function phone() {
   const crew = openCrewOf(id);
   return top + `
     <div><div class="muted">On the clock since ${fmt(s.inAt)}</div><div class="timer">${dur(worked)}</div>
-    <div class="muted" style="margin-top:4px">Earned today <b style="color:var(--ink)">≈ $${Math.round(worked / 60 * RATE)}</b> · lunch is paid</div></div>
+    <div class="muted" style="margin-top:4px">Lunch is paid</div></div>
     ${whereLine}
     <div class="card"><div class="row"><span>Crew</span><b>${crew ? esc(crewLabel(crew)) : 'Not on a crew'}</b></div>
     ${crew && crew.lead !== id ? `<div class="row"><span>Your answer</span><span class="pill ${crew.members[id] === 'yes' ? 'p-ok' : 'p-org'}">${crew.members[id] === 'yes' ? 'Confirmed' : 'Not answered'}</span></div>` : ''}</div>

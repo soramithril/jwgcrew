@@ -72,6 +72,9 @@ const person = id => PEOPLE.find(p => p.id === id);
 const truck = id => TRUCKS.find(t => t.id === id);
 const fmt = m => { m = Math.round(m); let h = Math.floor(m / 60); const mm = m % 60, ap = h >= 12 ? 'pm' : 'am'; h = h % 12 || 12; return `${h}:${String(mm).padStart(2, '0')} ${ap}`; };
 const dur = m => { m = Math.max(0, Math.round(m)); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+const fellow = (name, cls = '') => `<img class="fellow ${cls}" src="fellows/${name}.webp" alt="" draggable="false">`;
+// A big friendly header: little fellow on the right, words on the left
+const hero = (name, tone, kick, title, sub = '') => `<div class="hero ${tone}"><div class="htxt">${kick ? `<div class="kick">${kick}</div>` : ''}<h2>${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${fellow(name)}</div>`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 function clockState(id) {
@@ -115,7 +118,7 @@ function truckDayHtml(c, withButton) {
   const d = truckDay(c);
   if (!d.items.length) return '';
   const ok = st.dayOk[c.id];
-  return `<div class="card ${ok ? 'good' : ''}"><h3>Your day from ${truck(c.truck).name} <span class="muted">(Geotab)</span></h3>
+  return `<div class="card ${ok ? 'good' : ''} withfellow">${fellow(ok ? 'sticker' : 'truck', 'mini')}<h3>Your day from ${truck(c.truck).name} <span class="muted">(Geotab)</span></h3>
     ${d.items.map(i => `<div class="row"><span>${esc(i.text)}</span><b>${fmt(i.at)}${i.kind === 'site' ? `–${i.until != null ? fmt(i.until) : 'now'}` : ''}</b></div>`).join('')}
     <div class="muted" style="margin-top:6px">On sites ${dur(d.onSite)} · Driving ${dur(d.drive)}</div>
     ${withButton ? (ok ? '<div class="pill p-ok" style="margin-top:8px">You checked it ✓</div>' : '<button class="big sm" style="margin-top:8px" data-a="dayok">Looks right</button>') : ''}</div>`;
@@ -199,7 +202,12 @@ function render() {
   save();
   renderBar();
   document.getElementById('stage').innerHTML = st.viewer === 'barb' ? office() : `<div class="ph"><div class="scr">${phone()}</div></div>`;
+  // little fellows pop in only when they're new on screen, not on every tap
+  const now = [...document.querySelectorAll('#stage .fellow')].map(i => i.getAttribute('src'));
+  document.querySelectorAll('#stage .fellow').forEach(i => { if (shown.includes(i.getAttribute('src'))) i.classList.add('still'); });
+  shown = now;
 }
+let shown = [];
 
 function needsMe(id) {
   const c = st.crews.find(c => !c.end && c.members[id] === 'pending');
@@ -256,8 +264,7 @@ function phone() {
   if (ui.face) return top + faceOverlay();
 
   if (!st.enrolled[id]) return top + `
-    <h2>Set up this phone</h2>
-    <p class="muted">You do this once. After that you just open the app. No password to forget.</p>
+    ${hero('shop', 'green', 'Welcome', `Hi ${me.name}!`, 'Set up this phone once. After that you just open the app. No password to forget.')}
     <div class="card"><div class="row"><span>This phone belongs to</span><b>${me.name}</b></div>
     <div class="row"><span>Unlock with</span><b>Face ID or fingerprint</b></div></div>
     <p class="muted">The phone remembers you. If someone else picks it up, their face won't open your clock.</p>
@@ -266,29 +273,27 @@ function phone() {
 
   if (ui.screen === 'crew') return top + crewPicker(id);
   if (ui.screen === 'warn-in') return top + `
-    <div class="card warn"><h2>You're not at the shop</h2>
-    <p>Clock-in only counts at the shop. You're at ${esc(PLACES[place].name)}.</p>
-    <p class="muted">If you clock in here anyway, Barb sees it and decides.</p></div>
+    ${hero('pin', 'orange', 'Hold on', "You're not at the shop", `Clock-in only counts at the shop. You're at ${esc(PLACES[place].name)}.`)}
+    <p class="muted">If you clock in here anyway, Barb sees it and decides.</p>
     <div class="spacer"></div>
     <button class="big ghost sm" data-a="home">Cancel</button>
     <button class="big org sm" data-a="clockin" data-v="force">Clock in anyway</button>`;
   if (ui.screen === 'warn-out') return top + `
-    <div class="card warn"><h2>You're not at the shop</h2>
-    <p>Clock-out only counts at the shop, where the trucks park. You're at ${esc(PLACES[place].name)}.</p>
-    <p class="muted">If you clock out here, Barb sees it and pays to when the truck got back.</p></div>
+    ${hero('pin', 'orange', 'Hold on', "You're not at the shop", `Clock-out only counts at the shop, where the trucks park. You're at ${esc(PLACES[place].name)}.`)}
+    <p class="muted">If you clock out here, Barb sees it and pays to when the truck got back.</p>
     <div class="spacer"></div>
     <button class="big ghost sm" data-a="home">Cancel</button>
     <button class="big org sm" data-a="clockout" data-v="force">Clock out anyway</button>`;
   if (ui.screen === 'reason') return top + `
-    <h2>What happened?</h2><p class="muted">One tap. Barb sees this next to the punch.</p>
+    ${hero('envelope-list', 'slate', 'Quick note for Barb', 'What happened?', 'One tap. Barb sees this next to the punch.')}
     <div class="chips">${REASONS.map(r => `<button class="chip" data-a="reason" data-v="${esc(r)}">${esc(r)}</button>`).join('')}</div>`;
   if (ui.screen === 'out-truck') return top + truckOut(id);
 
   // done for today
   if (s.done) {
     const lunch = s.lunchMin;
-    return top + `<h2>Done for today</h2>
-      <div class="card good">
+    return top + `${hero('sticker', 'green', `Nice work, ${me.name}`, 'Done for today', `${dur(s.outAt - s.inAt - lunch)} on the clock`)}
+      <div class="card">
         <div class="row"><span>Clocked in</span><b>${fmt(s.inAt)}</b></div>
         <div class="row"><span>Lunch</span><b>${lunch ? `paid, plus ${lunch} min unpaid break` : 'paid'}</b></div>
         <div class="row"><span>Clocked out</span><b>${fmt(s.outAt)}</b></div>
@@ -299,7 +304,10 @@ function phone() {
   // not clocked in yet
   if (!s.on) {
     const opens = me.start - EARLY_MIN, open = st.now >= opens;
-    return top + `<div><div class="muted">Good morning</div><h2>${me.name}</h2></div>
+    const h = !open ? hero('gauge', 'slate', `Good morning, ${me.name}`, `Opens at ${fmt(opens)}`, `Your shift starts at ${fmt(me.start)}.`)
+      : atShop ? hero('shop', 'green', `Good morning, ${me.name}`, 'Ready when you are', "You're at the shop.")
+      : hero('pin', 'orange', `Good morning, ${me.name}`, 'Head to the shop', 'Clock-in only counts at the shop.');
+    return top + `${h}
       <div class="card"><div class="row"><span>Today's shift (Barb)</span><b>${fmt(me.start)} – ${fmt(me.end)}</b></div>
       <div class="row"><span>Where you are</span>${whereLine}</div></div>
       ${crewCard(id)}
@@ -311,16 +319,19 @@ function phone() {
   // on the clock
   const worked = st.now - s.inAt - s.lunchMin - (s.lunch ? st.now - s.lunchAt : 0);
   const crew = openCrewOf(id);
+  const type = PLACES[place].type;
+  const who = s.lunch ? 'couch' : place === 'road' ? 'wheel' : type === 'junk' ? 'junk' : type === 'landscape' ? 'dirt' : type === 'snow' ? 'pin'
+    : crew && crew.truck ? 'truck' : crew && crew.shopDay ? 'toolbox' : 'shop';
+  const tone = s.lunch ? 'orange' : type === 'snow' ? 'sky' : 'green';
   return top + `
-    <div><div class="muted">On the clock since ${fmt(s.inAt)}</div><div class="timer">${dur(worked)}</div>
-    <div class="muted" style="margin-top:4px">Lunch is paid</div></div>
+    <div class="hero ${tone}"><div class="htxt"><div class="kick">${s.lunch ? 'Unpaid break' : `On the clock since ${fmt(s.inAt)}`}</div>
+      <div class="timer">${dur(worked)}</div><div class="sub">${s.lunch ? `Since ${fmt(s.lunchAt)}` : 'Lunch is paid'}</div></div>${fellow(who)}</div>
     ${whereLine}
     <div class="card"><div class="row"><span>Crew</span><b>${crew ? esc(crewLabel(crew)) : 'Not on a crew'}</b></div>
     ${crew && crew.lead !== id ? `<div class="row"><span>Your answer</span><span class="pill ${crew.members[id] === 'yes' ? 'p-ok' : 'p-org'}">${crew.members[id] === 'yes' ? 'Confirmed' : 'Not answered'}</span></div>` : ''}</div>
     ${crewCard(id)}
     ${siteCard(id)}
     ${crew && crew.truck ? truckDayHtml(crew, crew.lead === id) : ''}
-    ${s.lunch ? `<div class="card warn"><b>On an unpaid break since ${fmt(s.lunchAt)}</b> · ${st.now - s.lunchAt} min</div>` : ''}
     <div class="spacer"></div>
     ${me.lead && ledCrew(id) ? `<button class="link" data-a="crewchanged">Crew changed</button>` : ''}
     ${me.lead && !ledCrew(id) ? `<button class="link" data-a="pickcrew">Pick my crew</button>` : ''}
@@ -334,7 +345,7 @@ function crewCard(id) {
   const p = clockState(id).inPunch;
   const byLead = p && p.flags.includes('by_lead') && !p.confirmed;
   const others = Object.keys(c.members).filter(m => m !== id && c.members[m] !== 'no').map(m => person(m).name);
-  return `<div class="card warn">
+  return `<div class="card warn withfellow">${fellow(c.truck ? 'truck' : 'toolbox', 'mini')}
     <h3>${person(c.lead).name} put you on his crew</h3>
     <div class="row"><span>Truck</span><b>${c.truck ? truck(c.truck).name : 'No truck, shop day'}</b></div>
     <div class="row"><span>Also on crew</span><b>${others.join(', ') || 'Just you'}</b></div>
@@ -363,8 +374,7 @@ function crewPicker(id) {
     <span class="me" style="left:${slots[0] + 22}px;top:104px"></span></div>`;
   const notIn = ui.sel.filter(m => !clockState(m).on);
   const n = ui.sel.length;
-  return `<div class="muted">Clocked in ${fmt(clockState(id).inAt)} · you're a crew lead</div>
-    <h2>Who's with you today?</h2>
+  return `${hero('truck', 'green', `Clocked in ${fmt(clockState(id).inAt)} · crew lead`, "Who's with you today?")}
     ${rows}
     ${notIn.length ? `<p class="muted">${notIn.map(m => person(m).name).join(', ')} ${notIn.length > 1 ? "aren't" : "isn't"} clocked in. Starting will clock ${notIn.length > 1 ? 'them' : 'him'} in too, and ${notIn.length > 1 ? 'they' : 'he'}'ll have to confirm on ${notIn.length > 1 ? 'their own phones' : 'his own phone'}.</p>` : ''}
     <div class="muted">Trucks in the yard, closest to you picked</div>
@@ -380,8 +390,7 @@ function truckOut(id) {
   const inYard = st.truckAt[tid] === 'shop';
   const back = inYard ? lastEnter(tid, c.start) : null;
   const members = Object.keys(c.members).filter(m => c.members[m] !== 'no').map(m => person(m).name);
-  return `<div class="muted">Lead · clock out</div>
-    <h2>Came back in ${truck(tid).name}?</h2>
+  return `${hero('truck-r', 'green', 'Lead · clock out', `Came back in ${truck(tid).name}?`)}
     <div class="card ${inYard ? 'good' : 'warn'}">
       <div class="row"><span>${truck(tid).name} in the yard</span><b>${inYard ? (back != null ? `since ${fmt(back)}` : 'never left') : 'not back yet'}</b></div>
       <div class="row"><span>${members.join(', ') || 'No one else'}</span><span class="pill p-ok">Same truck</span></div></div>
@@ -398,7 +407,8 @@ function siteCard(id) {
   const v = st.visits.find(v => v.who === id && v.depart == null);
   if (v) {
     const list = CHECKLIST[PLACES[v.site].type];
-    return `<div class="card good"><h3>${esc(PLACES[v.site].name)}</h3>
+    const sf = { snow: 'pin', landscape: 'dirt', junk: 'junk' }[PLACES[v.site].type];
+    return `<div class="card good withfellow">${fellow(sf, 'mini')}<h3>${esc(PLACES[v.site].name)}</h3>
       <div class="muted">Arrived ${fmt(v.arrive)}${list.length ? ' · tap what you did' : ''}</div>
       ${list.length ? `<div class="chips" style="margin:10px 0">${list.map(x => `<button class="chip ${v.done.includes(x) ? 'on' : ''}" data-a="check" data-v="${x}">${x}</button>`).join('')}</div>` : '<p class="muted">Junk jobs: just the address and times.</p>'}
       ${PLACES[v.site].type === 'snow' ? `<div class="muted">Salt used</div><div class="chips" style="margin:6px 0 10px">${SALT.map(x => `<button class="chip ${v.salt === x ? 'on' : ''}" data-a="salt" data-v="${x}">${x}</button>`).join('')}</div>
@@ -440,7 +450,7 @@ function faceId(then) {
 function office() {
   const tabs = `<div class="tabs"><button class="${ui.tab !== 'storm' ? 'on' : ''}" data-a="tab" data-v="board">Today</button><button class="${ui.tab === 'storm' ? 'on' : ''}" data-a="tab" data-v="storm">Storm report</button></div>`;
   return `<div class="office" style="width:100%">
-    <div class="top"><span class="brand">JWG Crew · Office</span><span>Today · ${fmt(st.now)}</span></div>${tabs}
+    <div class="ohead">${fellow(ui.tab === 'storm' ? 'envelope-list' : 'computer')}<div><span class="brand">JWG Crew · Office</span><div class="muted">Today · ${fmt(st.now)}</div>${tabs}</div></div>
     ${ui.tab === 'storm' ? stormTab() : boardTab()}</div>`;
 }
 
@@ -456,7 +466,7 @@ function boardTab() {
   flags.sort((a, b) => order[a.f.level] - order[b.f.level]);
   const flagHtml = flags.length ? flags.map(({ p, f }) => `<div class="flag ${f.level === 'bad' ? 'bad' : f.level === 'info' ? 'info' : ''}">
       <b>${p.name}: ${esc(f.title)}</b><span class="muted">${esc(f.text)}</span>
-      <div class="acts">${f.acts.map(([l, a, cls]) => `<button class="${cls || ''}" data-a="${a.split(':')[0]}" data-v="${a.slice(a.indexOf(':') + 1)}">${esc(l)}</button>`).join('')}</div></div>`).join('') : '<div class="empty">Nothing needs a look. ✓</div>';
+      <div class="acts">${f.acts.map(([l, a, cls]) => `<button class="${cls || ''}" data-a="${a.split(':')[0]}" data-v="${a.slice(a.indexOf(':') + 1)}">${esc(l)}</button>`).join('')}</div></div>`).join('') : `<div class="empty allgood">${fellow('sticker', 'mini')}Nothing needs a look. All good.</div>`;
   const rows = days.filter(x => x.d).map(({ p, d }) => `<tr><td><b>${p.name}</b></td><td>${fmt(d.s.inAt)}</td><td>${d.s.lunchMin ? d.s.lunchMin + 'm' : 'paid'}</td>
       <td>${d.s.outAt != null ? fmt(d.s.outAt) : '—'}</td><td>${d.tid ? `${d.tid} ${d.back != null ? fmt(d.back) : '—'}` : d.crew ? 'shop day' : '—'}</td>
       <td><b>${d.paid != null ? dur(d.paid) : 'on clock'}</b>${d.suggested ? '<br><span class="pill p-org">truck time</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nobody has clocked in yet.</td></tr>';
@@ -537,7 +547,7 @@ function stormTab() {
     <p class="muted">Built on its own from the trucks (Geotab), the crew's checklist taps, salt, photos and the weather. Sites are grouped by customer, so each one gets one email. Check it, then open it in your email.</p>
     ${keys.map(k => {
       const r = customerReport(k);
-      return `<section style="margin-top:16px"><div class="row" style="border:0"><h3 style="margin:0">${esc(r.cu.name)}</h3><span class="muted">${esc(r.cu.email)}</span></div>
+      return `<section style="margin-top:16px" class="cust">${fellow(r.missed.length ? 'envelope-run' : 'envelope-wave', 'mini')}<div class="row" style="border:0"><h3 style="margin:0">${esc(r.cu.name)}</h3><span class="muted">${esc(r.cu.email)}</span></div>
         ${r.recs.map(x => `<div class="row"><span><b>${esc(PLACES[x.site].short)}</b> · ${x.crew.map(m => person(m).name).join(', ')}<br><span class="muted">${esc(x.done.join(', ') || 'nothing ticked')}${x.salt ? ` · salt ${x.salt}` : ''} · ${x.photos.length} photo${x.photos.length === 1 ? '' : 's'} · ${weatherAt(x.arrive)}</span></span><b>${fmt(x.arrive)}–${x.depart != null ? fmt(x.depart) : 'now'}</b></div>`).join('')}
         ${r.missed.map(k2 => `<div class="row"><span><b>${esc(PLACES[k2].short)}</b></span><span class="pill p-org">Not done yet</span></div>`).join('')}
         <details style="margin-top:8px"><summary class="muted" style="cursor:pointer">See the email</summary><pre class="mail">${esc(`To: ${r.cu.email}\nSubject: ${r.subject}\n\n${r.body}`)}</pre></details>

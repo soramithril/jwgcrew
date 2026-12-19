@@ -107,3 +107,14 @@ button{font:inherit;cursor:pointer}
 .bar.min .clock .num{font-size:22px;min-width:0}
 .bar.min .tag{margin-bottom:0}
 @media (max-width:860px){.bar{padding:12px 14px}.bar h1{font-size:18px}.clock .num{font-size:26px}}
+
+.photo{height:96px;border-radius:12px;background:linear-gradient(135deg,#e4ecf2,#b7cad8);position:relative;margin-bottom:8px;overflow:hidden}
+.photo:before{content:"";position:absolute;left:0;right:0;bottom:0;height:38%;background:linear-gradient(#fff0,#ffffffcc)}
+.photo span{position:absolute;left:6px;bottom:6px;right:6px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:3px 7px;border-radius:6px}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:10px}
+.tabs{display:flex;gap:6px;margin-top:12px}
+.tabs button{border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:8px 14px;font-weight:700}
+.tabs button.on{background:var(--g);border-color:var(--g);color:#fff}
+a.small{display:inline-block;text-decoration:none;color:var(--ink)}
+.small.go{background:var(--ok);border-color:var(--ok);color:#fff}
+pre.mail{white-space:pre-wrap;font:13px/1.5 Inter,sans-serif;background:#f6f8f7;border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0 0}

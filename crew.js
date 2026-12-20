@@ -86,7 +86,7 @@ async function showNames() {
 }
 
 async function requestPhone() {
-  ui.busy = 'Sending to Barb…'; render();
+  ui.busy = 'Setting up…'; render();
   try {
     await rpc('tc_request_device', { p_device_key: DEVICE, p_crew_id: ui.pick.id, p_label: phoneLabel() });
     ui.busy = '';
@@ -256,6 +256,16 @@ async function cancelTimeoff(id) {
 // ---------- reminders (web push) ----------
 // Asked with a button, never on load. On iPhone this only works from the Home Screen app, which the app already requires.
 const PUSH = 'PushManager' in window && 'Notification' in window;
+// Android: the app works in Chrome as it is, and the Home Screen icon shares this phone's setup. Chrome offers its own Install box when it can.
+let installAsk = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installAsk = e; render(); });
+addEventListener('appinstalled', () => { installAsk = null; localStorage.setItem('jwgcrew.installed', '1'); render(); });
+const installCard = () => {
+  if (IOS || STANDALONE || localStorage.getItem('jwgcrew.installed')) return '';
+  return `<div class="card"><h3>Put JWG Crew on your Home Screen</h3>${installAsk
+    ? `<p class="muted" style="margin:0 0 10px">One tap, then it opens like an app.</p>${btn('install', 'Add to Home Screen', 'sm')}`
+    : '<p class="muted" style="margin:0">In Chrome tap <b>⋮</b> (top right), then <b>Add to Home screen</b> or <b>Install app</b>.</p>'}</div>`;
+};
 const urlBase64ToUint8Array = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
 async function turnOnPush() {
@@ -327,13 +337,13 @@ const SCREENS = {
     ${SP()}${ui.err ? btn('names', 'Try again') : ''}`,
 
   confirm: () => hero('shop', 'green', 'Welcome', `Hi ${esc(ui.pick.name.split(' ')[0])}!`, 'Set up this phone once. After that you just open the app. No password to forget.') + `
-    <div class="card">${row('This phone belongs to', esc(ui.pick.name))}${row('Who OKs it', 'Barb, at the office')}</div>
-    <p class="muted">Barb gets a note to OK this phone. Then it clocks in as you, and only you.</p>
+    <div class="card">${row('This phone belongs to', esc(ui.pick.name))}</div>
+    <p class="muted">From now on this phone clocks in as you, and only you. Only tap yes if this is your name.</p>
     ${SP()}
     ${btn('names', 'Pick a different name', 'ghost sm')}
     ${btn('request', "Yes, that's me")}`,
 
-  pending: () => hero('computer', 'slate', `Hi ${esc(first())}`, 'Waiting for Barb to OK this phone', 'This page checks again every 10 seconds.') + `
+  pending: () => hero('computer', 'slate', `Hi ${esc(first())}`, 'Waiting for Barb to OK this phone', 'You already have a phone set up, so Barb OKs a new one. This page checks every 10 seconds.') + `
     <div class="card">${row('This phone belongs to', esc(ui.me.crew.name))}${row('Status', '<span class="pill p-org">Waiting for Barb</span>')}</div>
     <p class="muted">Once Barb OKs it, this phone is yours. No password to forget. You can close the app and come back later.</p>
     ${SP()}
@@ -357,7 +367,7 @@ const SCREENS = {
           <div class="row"><span>Truck</span><span class="rt"><b>${esc(truckName())}</b><button class="link in" data-act="switch-truck">Switch truck</button></span></div>
           ${row('This week so far', hrs(me.week_hours))}
           ${me.shift.truck_back ? `<p class="muted">Truck back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
-        ${pushCard()}${punches}${SP()}
+        ${installCard()}${pushCard()}${punches}${SP()}
         <button class="link" data-act="break_start">Unpaid break (slow day only)</button>
         ${btn('clock_out', 'Clock out', 'red')}` + tabs('clock');
     }
@@ -375,14 +385,14 @@ const SCREENS = {
       const early = ((h * 60 + m) - (oh * 60 + om) + 1440) % 1440; // a midnight start opens the evening before
       return hero('gauge', 'slate', `${greet()}, ${esc(first())}`, `Opens at ${time(opens)}`, `Your shift starts at ${hm(t.start)}.`) + noteCard + `
         <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
-        ${pushCard()}${SP()}
+        ${installCard()}${pushCard()}${SP()}
         ${btn('', `Opens at ${time(opens)}`, 'off', true)}
         <p class="muted ctr">You can clock in ${early} minutes before your start.</p>` + tabs('clock');
     }
     const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'shop';
     return hero(look, 'green', `${greet()}, ${esc(first())}`, 'Ready when you are', t || c ? '' : "You're not on the schedule today. You can still clock in.") + noteCard + calloutCard() + `
       <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
-      ${pushCard()}${punches}${SP()}
+      ${installCard()}${pushCard()}${punches}${SP()}
       ${btn('clock_in', 'Clock in')}
       <p class="muted ctr">Clock-in only counts at the shop.</p>` + tabs('clock');
   },
@@ -557,6 +567,7 @@ const ACTS = {
   names: () => showNames(),
   reload: () => { ui.err = ''; render(); loadMe(); },
   request: () => requestPhone(),
+  install: async () => { const a = installAsk; if (!a) return; a.prompt(); const r = await a.userChoice; installAsk = null; if (r.outcome === 'accepted') localStorage.setItem('jwgcrew.installed', '1'); render(); },
   clock_in: () => showTrucks('in'),
   'switch-truck': () => showTrucks('switch'),
   'truck-pick': el => { ui.truckPick = el.dataset.id; render(); },

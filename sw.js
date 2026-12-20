@@ -1,7 +1,7 @@
 // JWG Crew service worker: keeps the app shell on the phone so it opens fast.
 // Only the files below are handled. Everything else (Supabase RPCs, fonts, /practice/, /admin/) goes straight to the network.
 // Shell files are served from the cache and refreshed in the background, so a new version shows up on the next open.
-const CACHE = 'jwgcrew-v2';
+const CACHE = 'jwgcrew-v3';
 const SHELL = [
   './', 'index.html', 'crew.css', 'crew.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',

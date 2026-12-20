@@ -649,6 +649,8 @@ setInterval(() => { if (['home', 'snow'].includes(ui.view) && !ui.busy) render()
 setInterval(() => { if (ui.view === 'snow' && !ui.busy) loadSnow(); }, 60000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || ui.busy) return;
+  if (ui.reloadDue) return location.reload();
+  if (!IOS || STANDALONE) navigator.serviceWorker.getRegistration().then(r => r && r.update()); // the Home Screen app resumes, so look for a new version
   if (ui.view === 'done') ui.view = 'home';
   if (['home', 'pending', 'timeoff'].includes(ui.view)) loadMe();
   if (ui.view === 'snow') loadSnow();
@@ -658,6 +660,12 @@ document.addEventListener('visibilitychange', () => {
 if (IOS && !STANDALONE) {
   ui.view = 'install'; render();
 } else {
+  // A new version takes over: reload into it, unless they're in the middle of something (then on the next return to the app).
+  const hadWorker = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadWorker) ui.reloadDue = true;
+    if (ui.reloadDue && !ui.busy && ['home', 'snow', 'hours', 'timeoff', 'done', 'pending', 'loading'].includes(ui.view)) location.reload();
+  });
   navigator.serviceWorker.register('sw.js');
   render();
   loadMe();

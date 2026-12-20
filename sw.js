@@ -1,7 +1,8 @@
 // JWG Crew service worker: keeps the app shell on the phone so it opens fast.
 // Only the files below are handled. Everything else (Supabase RPCs, fonts, /practice/, /admin/) goes straight to the network.
-// Shell files are served from the cache and refreshed in the background, so a new version shows up on the next open.
-const CACHE = 'jwgcrew-v4';
+// Shell files come from the network first (checked fresh, past the browser's own cache), and from the phone's copy only when
+// there's no signal. So an update shows up the next time the app loads, not two opens later.
+const CACHE = 'jwgcrew-v5';
 const SHELL = [
   './', 'index.html', 'crew.css', 'crew.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',
@@ -12,7 +13,7 @@ const SHELL = [
 ].map(p => new URL(p, self.registration.scope).href);
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'no-cache' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -23,12 +24,9 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = e.request.url.split('#')[0].split('?')[0];
   if (e.request.method !== 'GET' || !SHELL.includes(url)) return;
-  e.respondWith(caches.open(CACHE).then(async c => {
-    const hit = await c.match(url);
-    const fresh = fetch(e.request).then(r => { if (r.ok) c.put(url, r.clone()); return r; });
-    if (hit) { e.waitUntil(fresh.catch(() => {})); return hit; }
-    return fresh;
-  }));
+  e.respondWith(caches.open(CACHE).then(c => fetch(url, { cache: 'no-cache' })
+    .then(r => { if (r.ok) c.put(url, r.clone()); return r; })
+    .catch(async err => { const hit = await c.match(url); if (!hit) throw err; return hit; })));
 });
 
 // Reminders from tc-sync: the push data is {title, body, url}.

@@ -62,13 +62,19 @@ function phoneLabel() {
 }
 
 let pollTimer = 0;
+let meSeq = 0; // bumped by anything that sets ui.me, so a slow older refresh can't undo a newer answer
 async function loadMe() {
   clearTimeout(pollTimer);
+  const n = ++meSeq;
+  let me;
   try {
-    ui.me = await rpc('tc_me', { p_device_key: DEVICE });
+    me = await rpc('tc_me', { p_device_key: DEVICE });
   } catch (e) {
+    if (ui.view === 'pending') pollTimer = setTimeout(loadMe, 10000); // keep checking through a bad patch
     ui.err = e.message; render(); return;
   }
+  if (n !== meSeq) return;
+  ui.me = me;
   const s = ui.me.status;
   if (s === 'none') return showNames();
   if (s === 'pending') { ui.view = 'pending'; pollTimer = setTimeout(loadMe, 10000); }
@@ -125,7 +131,8 @@ function showTrucks(kind) {
 async function setTruck() {
   ui.err = ''; ui.busy = 'Saving…'; render();
   try {
-    ui.me = await rpc('tc_set_truck', { p_device_key: DEVICE, p_truck: ui.truckPick });
+    const me = await rpc('tc_set_truck', { p_device_key: DEVICE, p_truck: ui.truckPick });
+    ++meSeq; ui.me = me;
     ui.view = 'home';
   } catch (e) { ui.err = e.message; }
   ui.busy = ''; render();
@@ -133,7 +140,7 @@ async function setTruck() {
 
 async function startPunch(kind) {
   ui.err = '';
-  ui.punch = { kind, id: crypto.randomUUID(), shiftIn: ui.me.shift && ui.me.shift.clock_in, truck: kind === 'clock_in' ? ui.truckPick : null };
+  ui.punch = { kind, id: ui.punch && ui.punch.kind === kind ? ui.punch.id : crypto.randomUUID(), shiftIn: ui.me.shift && ui.me.shift.clock_in, truck: kind === 'clock_in' ? ui.truckPick : null };
   ui.busy = 'Finding where you are…'; render();
   try {
     ui.punch.pos = await locate();
@@ -157,7 +164,7 @@ async function sendPunch() {
       p_device_key: DEVICE, p_kind: p.kind, p_lat: c.latitude, p_lng: c.longitude,
       p_accuracy_m: Math.round(c.accuracy), p_client_id: p.id, p_reason: null, p_truck: p.truck,
     });
-    ui.busy = ''; ui.me = res.me;
+    ++meSeq; ui.busy = ''; ui.me = res.me;
     if (res.needs_reason) {
       ui.reasonFor = { punch: res.punch, kind: p.kind }; ui.reason = ''; ui.other = ''; ui.view = 'reason'; render(); return;
     }
@@ -169,7 +176,8 @@ async function sendReason() {
   const text = ui.reason === 'Other' ? ui.other.trim() : ui.reason;
   ui.err = ''; ui.busy = 'Sending…'; render();
   try {
-    ui.me = await rpc('tc_set_reason', { p_device_key: DEVICE, p_punch_id: ui.reasonFor.punch.id, p_reason: text });
+    const me = await rpc('tc_set_reason', { p_device_key: DEVICE, p_punch_id: ui.reasonFor.punch.id, p_reason: text });
+    ++meSeq; ui.me = me;
     ui.busy = '';
     afterPunch(ui.reasonFor.kind, ui.reasonFor.punch);
   } catch (e) { ui.busy = ''; ui.err = e.message; render(); }
@@ -202,7 +210,6 @@ async function showHours(start) {
 }
 
 // ---------- snow site list (snow or salt call-out) ----------
-const SNOWY = () => ui.me.callout && ['snow', 'salt'].includes(ui.me.callout.kind);
 const CALLOUT = { snow: 'Snow call-out', salt: 'Salt call-out', other: 'Call-out' };
 const SNOW_GROUPS = [
   ['E', 'Downtown & East End', '#00732e'], ['N', 'North End', '#2563eb'], ['W', 'West End', '#9333ea'],
@@ -264,7 +271,7 @@ const installCard = () => {
   if (IOS || STANDALONE || localStorage.getItem('jwgcrew.installed')) return '';
   return `<div class="card"><h3>Put JWG Crew on your Home Screen</h3>${installAsk
     ? `<p class="muted" style="margin:0 0 10px">One tap, then it opens like an app.</p>${btn('install', 'Add to Home Screen', 'sm')}`
-    : '<p class="muted" style="margin:0">In Chrome tap <b>⋮</b> (top right), then <b>Add to Home screen</b> or <b>Install app</b>.</p>'}</div>`;
+    : demo('android')}</div>`;
 };
 const urlBase64ToUint8Array = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
@@ -272,7 +279,8 @@ async function turnOnPush() {
   ui.err = ''; ui.busy = 'Turning on reminders…'; render();
   try {
     if (await Notification.requestPermission() === 'granted') {
-      const reg = await navigator.serviceWorker.ready;
+      const reg = await Promise.race([navigator.serviceWorker.ready,
+        new Promise((_, no) => setTimeout(() => no(new Error("This phone couldn't turn on reminders. Try again later.")), 5000))]);
       const sub = (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(ui.me.push_key) }).catch(() => {
         throw new Error("This phone couldn't turn on reminders. Try again later.");
       })).toJSON();
@@ -289,6 +297,25 @@ const hero = (name, tone, kick, title, sub = '') =>
   `<div class="hero ${tone}"><div class="htxt">${kick ? `<div class="kick">${kick}</div>` : ''}<h2>${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${fel(name)}</div>`;
 const timerHero = (name, tone, kick, ms, sub) =>
   `<div class="hero ${tone}"><div class="htxt"><div class="kick">${kick}</div><div class="timer">${dur(ms)}</div><div class="sub">${sub}</div></div>${fel(name)}</div>`;
+// A little phone that plays the Home Screen steps on a loop: 4 scenes, 3 s each, a finger shows where to tap.
+const demo = (os) => {
+  const icon = '<img class="d-ic" src="icons/icon-192.png" alt="">';
+  const page = (bar) => `<div class="d-page">${bar}<div class="d-hero"></div><div class="d-ln"></div><div class="d-ln d-short"></div><div class="d-ln"></div></div>`;
+  const home = `<div class="d-home">${'<i></i>'.repeat(5)}<span class="d-app">${icon}<em>JWG Crew</em></span>${'<i></i>'.repeat(2)}</div>`;
+  const S = os === 'ios' ? [
+    ['1. Tap Share', 'On newer iPhones tap ⋯ first, then Share.', page('') + '<div class="d-sbar"><b>‹</b><b>›</b><b class="d-hit">⬆︎</b><b>▢</b><b>⧉</b></div>', 'f-share'],
+    ['2. Tap Add to Home Screen', 'Scroll down the list if you need to.', page('') + '<div class="d-sheet"><div>Copy</div><div>Add to Reading List</div><div class="d-hit">Add to Home Screen ⊞</div><div>Find on Page</div></div>', 'f-row'],
+    ['3. Tap Add', '', `<div class="d-add"><div class="d-top"><span>Cancel</span><b class="d-hit">Add</b></div><div class="d-add-in">${icon}<span>JWG Crew</span></div></div>`, 'f-add'],
+    ['4. Open JWG Crew', 'From your Home Screen, every time.', home, 'f-app'],
+  ] : [
+    ['1. Tap ⋮', 'Top right corner of Chrome.', page('<div class="d-cbar"><span>jwgcrew.app</span><b class="d-hit">⋮</b></div>'), 'f-dots'],
+    ['2. Tap Add to Home screen', 'Some phones say Install app.', page('<div class="d-cbar"><span>jwgcrew.app</span><b>⋮</b></div>') + '<div class="d-menu"><div>New tab</div><div>History</div><div>Downloads</div><div class="d-hit">Add to Home screen</div><div>Settings</div></div>', 'f-menu'],
+    ['3. Tap Install', '', page('') + `<div class="d-dlg">${icon}<b>Install app?</b><span>JWG Crew</span><div><em>Cancel</em><em class="d-hit">Install</em></div></div>`, 'f-inst'],
+    ['4. Open JWG Crew', 'From your Home Screen, every time.', home, 'f-app'],
+  ];
+  return `<div class="demo" aria-label="How to put JWG Crew on your Home Screen">${S.map(([t, sub, body, f], i) =>
+    `<div class="d-scene" style="animation-delay:${i * 3}s"><div class="d-phone">${body}<span class="d-finger ${f}" style="animation-delay:${i * 3}s"></span></div><div class="d-cap"><b>${t}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`).join('')}</div>`;
+};
 const row = (k, v) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
 const btn = (act, label, cls = '', dis = false) => `<button class="btn ${cls}" data-act="${act}"${dis ? ' disabled' : ''}>${label}</button>`;
 const ICON = {
@@ -298,7 +325,7 @@ const ICON = {
   sun: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>',
 };
 const tab = (on, id, icon, label) => `<button class="tab ${on === id ? 'on' : ''}" data-act="tab-${id}">${icon}${label}</button>`;
-const tabs = on => `<nav class="tabs" aria-label="App sections">${tab(on, 'clock', ICON.clock, 'Clock')}${SNOWY() ? tab(on, 'snow', ICON.snow, 'Snow sites') : ''}${
+const tabs = on => `<nav class="tabs" aria-label="App sections">${tab(on, 'clock', ICON.clock, 'Clock')}${tab(on, 'snow', ICON.snow, 'Snow sites')}${
   tab(on, 'hours', ICON.cal, 'My hours')}${tab(on, 'timeoff', ICON.sun, 'Time off')}</nav>`;
 const shiftText = t => t ? (t.end ? `${hm(t.start)} – ${hm(t.end)}` : hm(t.start)) : 'Not on the schedule';
 const KIND = { clock_in: 'Clocked in', clock_out: 'Clocked out', break_start: 'Break started', break_end: 'Break ended' };
@@ -325,10 +352,7 @@ const SCREENS = {
   loading: () => `<div class="sp"></div>${ui.err ? '' : '<p class="muted ctr">Loading…</p>'}${SP()}${ui.err ? btn('reload', 'Try again') : ''}`,
 
   install: () => hero('envelope-wave', 'green', 'One time only', 'Put JWG Crew on your Home Screen', 'On iPhone the time clock runs from your Home Screen, like an app.') + `
-    <div class="card"><ol class="steps">
-      <li>Tap the <b>Share</b> button (the square with the arrow up) at the bottom of Safari.</li>
-      <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
-      <li>Close Safari and open <b>JWG Crew</b> from your Home Screen.</li></ol></div>
+    <div class="card">${demo('ios')}</div>
     <p class="muted">Set the phone up from the Home Screen app, not here. Safari and the Home Screen app don't share what they know.</p>
     ${SP()}`,
 
@@ -456,6 +480,7 @@ const SCREENS = {
       `<button class="chip ${ui.reason === r ? 'on' : ''}" data-act="reason" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
     ${ui.reason === 'Other' ? `<textarea id="other" maxlength="300" placeholder="Tell Barb what happened">${esc(ui.other)}</textarea>` : ''}
     ${SP()}
+    ${btn('home', 'Later', 'ghost sm')}
     ${btn('send-reason', 'Send', '', !reasonReady())}`,
 
   done: () => {
@@ -488,17 +513,17 @@ const SCREENS = {
   snow: () => {
     const L = ui.snow;
     if (L.loading) return hero('snowball', 'sky', 'Snow sites', 'Loading…') + SP() + tabs('snow');
-    if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow call-out right now', 'The list shows up when Barb calls you in for snow or salt.') + SP() + tabs('snow');
-    const salt = L.callout.kind === 'salt', sites = L.sites;
+    if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow run yet', 'The list starts by itself when a salt truck leaves the yard at night, or when Barb calls you in.') + SP() + tabs('snow');
+    const ended = !!L.callout.closed_at, salt = L.callout.kind === 'salt' && !ended, sites = L.sites;
     const done = sites.filter(s => s.done_at).length, nowCount = sites.filter(s => s.now).length, allDone = sites.length > 0 && done === sites.length;
     const groups = SNOW_GROUPS.map(([g, name, color]) => {
       const gs = sites.filter(s => s.group === g);
       const rows = gs.filter(s => !ui.snowLeft || !s.done_at).map(s => {
-        let right = '<span class="sn-st sn-no">Not yet</span>', cls = '';
-        if (s.now) { const v = s.now[0]; right = `<span class="sn-st sn-now"><i></i>${esc(v.truck)} · ${mins(v.since)}m</span>`; cls = 'now'; }
-        if (s.done_at && !s.now) { right = `<span class="sn-st sn-ok">✓ ${time(s.done_at)}</span>`; cls = 'ok'; }
-        if (s.done_at && s.now) cls = 'ok now';
-        if (!s.done_at && !s.now && s.visits) right = '<span class="sn-st sn-past">Drove past?</span>';
+        // Plowed / shoveled and salted are shown apart: the Hinos and flatbed salt, everything else plows or shovels.
+        const marks = [s.plowed_at && `<span class="sn-st sn-ok">Plowed ${time(s.plowed_at)}</span>`, s.salted_at && `<span class="sn-st sn-salt">Salted ${time(s.salted_at)}</span>`].filter(Boolean);
+        let right = marks.length ? `<span class="sn-marks">${marks.join('')}</span>` : '<span class="sn-st sn-no">Not yet</span>', cls = s.done_at ? 'ok' : '';
+        if (s.now) { const v = s.now[0]; right = `<span class="sn-st sn-now"><i></i>${esc(v.truck)} · ${mins(v.since)}m</span>`; cls += ' now'; }
+        if (!marks.length && !s.now && s.visits) right = '<span class="sn-st sn-past">Drove past?</span>';
         const tap = salt && !s.done_at ? `<span class="sn-tap" role="button" data-act="salted" data-id="${esc(s.id)}">Salted</span>` : '';
         const detail = ui.snowOpen !== s.id ? '' : `<div class="sn-detail">${(s.visits || []).map(v => {
           const m = v.open ? mins(v.arrive) : v.min;
@@ -510,8 +535,8 @@ const SCREENS = {
       }).join('');
       return rows ? `<div class="sn-group"><div class="sn-gh"><span style="color:${color}">●</span> ${esc(name)}<span class="muted">${gs.filter(s => s.done_at).length} of ${gs.length}</span></div>${rows}</div>` : '';
     }).join('');
-    return `<div class="hero sky"><div class="htxt"><div class="kick">${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}</div><h2>${done} of ${sites.length} done</h2>
-        <div class="sub">${allDone ? 'Every site is done.' : `${nowCount ? `${nowCount} being done right now. ` : ''}${salt ? 'Ticks itself. Salters can tap too.' : 'Ticks itself from the trucks.'}`}</div></div>${fel(allDone ? 'sticker' : salt ? 'salt' : 'snowball')}</div>
+    return `<div class="hero sky"><div class="htxt"><div class="kick">${ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${done} of ${sites.length} ${L.callout.kind === 'salt' ? 'salted' : 'done'}</h2>
+        <div class="sub">${ended ? 'This run is over. A new one starts by itself when a salt truck leaves the yard.' : allDone ? 'Every site is done.' : `${nowCount ? `${nowCount} being done right now. ` : ''}${salt ? 'Ticks itself. Salters can tap too.' : 'Ticks itself from the trucks.'}`}</div></div>${fel(allDone ? 'sticker' : salt ? 'salt' : 'snowball')}</div>
       <div class="sn-bar"><i style="width:${sites.length ? (done / sites.length * 100).toFixed(1) : 0}%"></i></div>
       <div class="chips"><button class="chip ${ui.snowLeft ? '' : 'on'}" data-act="snow-left" data-v="">All sites</button><button class="chip ${ui.snowLeft ? 'on' : ''}" data-act="snow-left" data-v="1">Left to do (${sites.length - done})</button></div>
       ${groups || '<div class="card good ctr">Nothing left. Go home.</div>'}
@@ -578,7 +603,7 @@ const ACTS = {
   break_end: () => startPunch('break_end'),
   retry: () => startPunch(ui.punch.kind),
   send: () => sendPunch(),
-  home: () => { ui.punch = null; ui.err = ''; ui.view = 'home'; render(); },
+  home: () => { ui.punch = null; ui.err = ''; ui.view = 'home'; render(); loadMe(); },
   note: () => { const p = missingNote(); ui.reasonFor = { punch: p, kind: p.kind }; ui.reason = ''; ui.other = ''; ui.err = ''; ui.view = 'reason'; render(); },
   reason: el => { ui.reason = el.dataset.r; render(); if (ui.reason === 'Other') document.getElementById('other').focus(); },
   'send-reason': () => sendReason(),
@@ -624,6 +649,7 @@ setInterval(() => { if (['home', 'snow'].includes(ui.view) && !ui.busy) render()
 setInterval(() => { if (ui.view === 'snow' && !ui.busy) loadSnow(); }, 60000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || ui.busy) return;
+  if (ui.view === 'done') ui.view = 'home';
   if (['home', 'pending', 'timeoff'].includes(ui.view)) loadMe();
   if (ui.view === 'snow') loadSnow();
 });

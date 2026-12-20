@@ -93,3 +93,33 @@ textarea{width:100%;min-height:84px;border:1.5px solid #cfd8d2;border-radius:16p
 @keyframes snp{50%{opacity:.25}}
 .sn-tap{font-size:12px;font-weight:800;color:#fff;background:var(--ok);border-radius:9px;padding:5px 9px;margin-left:2px}
 .sn-detail{font-size:13px;padding:4px 10px 8px 58px;display:flex;flex-direction:column;gap:3px}
+
+/* Home Screen how-to: a little phone playing 4 scenes on a 12 s loop */
+.demo{position:relative;height:330px}
+.d-scene{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;gap:10px;opacity:0;animation:d-show 12s infinite}
+@keyframes d-show{0%{opacity:0}2%,23%{opacity:1}25%,100%{opacity:0}}
+.d-phone{position:relative;width:150px;height:250px;border-radius:24px;background:#fff;border:6px solid #1d2420;overflow:hidden;box-shadow:0 6px 18px rgba(16,40,26,.18)}
+.d-cap{text-align:center;min-height:52px}.d-cap b{display:block;font-size:16px}.d-cap span{display:block;color:var(--mute);font-size:13px}
+.d-page{padding:8px}.d-hero{height:56px;border-radius:10px;background:#d9efe2;margin:6px 0}
+.d-ln{height:8px;border-radius:4px;background:#e6ebe8;margin:7px 0}.d-ln.d-short{width:60%}
+.d-sbar{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-around;padding:8px 2px 12px;background:#f3f4f4;border-top:1px solid #e3e6e4;font-size:14px;color:#2a6ef5}
+.d-cbar{display:flex;justify-content:space-between;align-items:center;background:#f1f3f2;border-radius:99px;padding:4px 10px;font-size:10px;color:var(--mute)}.d-cbar b{font-size:16px;color:var(--ink)}
+.d-sheet,.d-menu{position:absolute;background:#fff;font-size:11px;box-shadow:0 -4px 14px rgba(0,0,0,.15)}
+.d-sheet{left:0;right:0;bottom:0;border-radius:14px 14px 0 0;padding:6px 8px 14px}
+.d-menu{right:4px;top:30px;width:118px;border-radius:8px;padding:4px 0;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+.d-sheet div,.d-menu div{padding:7px 8px;border-bottom:1px solid #eef1ef}
+.d-sheet .d-hit,.d-menu .d-hit{background:#e3f3ea;font-weight:700;border-radius:6px}
+.d-add{font-size:11px}.d-top{display:flex;justify-content:space-between;padding:10px 10px 8px;color:#2a6ef5;border-bottom:1px solid #eef1ef}
+.d-add-in{display:flex;align-items:center;gap:8px;padding:12px 10px;font-weight:700}
+.d-ic{width:34px;height:34px;border-radius:9px}
+.d-dlg{position:absolute;left:10px;right:10px;top:70px;background:#fff;border-radius:14px;padding:12px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+.d-dlg div{display:flex;gap:14px;margin-top:6px;color:#1a73e8;font-weight:700}
+.d-home{height:100%;background:linear-gradient(160deg,#2c6e4f,#123d2a);display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:16px 10px;align-content:start}
+.d-home i{width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,.25);justify-self:center}
+.d-app{display:flex;flex-direction:column;align-items:center;gap:2px;justify-self:center}.d-app .d-ic{width:26px;height:26px;border-radius:8px}
+.d-app em{font-style:normal;font-size:7px;color:#fff;white-space:nowrap}
+.d-finger{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:rgba(232,93,12,.55);border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:0;animation:d-tap 12s infinite}
+@keyframes d-tap{0%{opacity:0;transform:scale(1.5)}8%{opacity:1;transform:scale(1)}12%{transform:scale(.7)}15%{transform:scale(1)}23%{opacity:1}25%,100%{opacity:0}}
+.f-share{left:56px;top:211px}.f-row{left:65px;top:150px}.f-add{left:111px;top:12px}.f-app{left:58px;top:60px}
+.f-dots{left:113px;top:14px}.f-menu{left:70px;top:142px}.f-inst{left:95px;top:166px}
+.sn-marks{display:flex;flex-direction:column;align-items:flex-end;gap:2px;margin-left:auto}.sn-salt{color:#1d4ed8}

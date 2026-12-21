@@ -20,7 +20,7 @@ const ui = {
   reason: '', other: '',
   week: null, weekStart: null, done: null, locCode: 0,
   truckFor: 'in', truckPick: null,  // truck screen: 'in' = clock in, 'switch' = switch mid-shift
-  snow: null, snowShow: 'all', snowOpen: null, // snow list: {loading} | {none} | the tc_snow_list result
+  snow: null, snowShow: 'all', snowOpen: null, snowMap: false, live: null, // snow list: {loading} | {none} | the tc_snow_list result
   to: null,        // time off form {start, end, endSet, kind, note}
 };
 
@@ -220,6 +220,7 @@ const SNOW_GROUPS = [
 function showSnow() {
   ui.view = 'snow'; ui.err = ''; ui.snow = { loading: true }; ui.snowOpen = null; render();
   loadSnow();
+  if (ui.snowMap) loadLive();
 }
 
 async function loadSnow() {
@@ -235,6 +236,123 @@ async function markStep(id, step, on) {
   ui.err = ''; ui.busy = 'Saving…'; render();
   try { ui.snow = await rpc('tc_snow_mark', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); } catch (e) { ui.err = e.message; }
   ui.busy = ''; render();
+}
+
+// ---------- live map (Snow sites tab) ----------
+// Where each snow truck is now. The server asks Geotab every 30 s, but only while someone has the map open,
+// so a closed map costs nothing. No Geotab login here: the phone only reads tc_live_map. Map tiles: OpenFreeMap (free, no key).
+const MAPLIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl';
+const STEP_COLOR = { plow: '#b45309', walk: '#6d28d9', salt: '#1d4ed8' };
+const YARD_PT = [44.40399, -79.69155], YARD_M = 250, STALE_MIN = 120;
+const geo = { map: null, el: null, marks: [], fitted: false, loading: null };
+const metres = (a, b) => {
+  const r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(s));
+};
+
+function loadMapLib() {
+  if (!geo.loading) geo.loading = new Promise((ok, fail) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = MAPLIB + '.css'; document.head.appendChild(css);
+    const js = document.createElement('script'); js.src = MAPLIB + '.js'; js.onload = ok; js.onerror = () => { geo.loading = null; fail(new Error("The map didn't load. Check the signal.")); };
+    document.head.appendChild(js);
+  });
+  return geo.loading;
+}
+
+async function showMap(on) {
+  ui.snowMap = on; ui.err = ''; render();
+  if (!on) return;
+  try { await loadMapLib(); await loadLive(); } catch (e) { ui.err = e.message; render(); }
+}
+
+async function loadLive() {
+  try { ui.live = await rpc('tc_live_map', { p_device_key: DEVICE }); } catch (e) { ui.err = e.message; }
+  if (ui.view === 'snow' && ui.snowMap) render();
+}
+
+// The map lives in one element that is moved into each fresh render, so it never reloads.
+function placeMap() {
+  const slot = document.getElementById('map-slot');
+  if (!slot || !window.maplibregl || !ui.live) return;
+  if (!geo.el) {
+    geo.el = document.createElement('div'); geo.el.className = 'map';
+    slot.appendChild(geo.el);
+    geo.map = new maplibregl.Map({ container: geo.el, style: 'https://tiles.openfreemap.org/styles/positron', center: [YARD_PT[1], YARD_PT[0]], zoom: 11, attributionControl: { compact: true } });
+    geo.map.dragRotate.disable(); geo.map.touchZoomRotate.disableRotation();
+    // Zoomed out, sites are dots; zoom in to read their codes.
+    const near = () => geo.el.classList.toggle('near', geo.map.getZoom() >= 13);
+    geo.map.on('zoom', near); near();
+  } else { slot.appendChild(geo.el); geo.map.resize(); }
+  drawMap();
+}
+
+function drawMap() {
+  const L = ui.live, S = ui.snow && ui.snow.sites ? ui.snow : null, ended = S && !!S.callout.closed_at, mine = S && !ended ? S.my_steps : [];
+  geo.marks.forEach(m => m.remove()); geo.marks = [];
+  const add = (ll, el) => { geo.marks.push(new maplibregl.Marker({ element: el }).setLngLat([ll[1], ll[0]]).addTo(geo.map)); };
+  const pts = [];
+  // Sites: the colour of your step = still needs your step, green = done, white = not done yet.
+  for (const s of S ? S.sites : []) {
+    const ll = L.sites[s.id]; if (!ll) continue;
+    const left = STEPS.find(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at);
+    const el = document.createElement('div');
+    el.className = 'mk-site' + (left ? ' left' : s.done_at ? ' done' : '');
+    if (left) el.style.setProperty('--c', STEP_COLOR[left[0]]);
+    el.textContent = s.code; el.title = s.name;
+    add(ll, el); pts.push(ll);
+  }
+  // Trucks. Everything parked in the yard is one marker.
+  const now = Date.now(), inYard = [];
+  for (const t of L.trucks) {
+    const ll = [t.lat, t.lng], stale = mins(t.at, now) > STALE_MIN;
+    if (metres(ll, YARD_PT) <= YARD_M && !t.driving) { inYard.push(t); continue; }
+    const el = document.createElement('div');
+    el.className = 'mk-truck' + (stale ? ' stale' : '') + (t.id === L.my_truck ? ' me' : '');
+    el.style.setProperty('--c', STEP_COLOR[t.does]);
+    el.innerHTML = `<i style="transform:rotate(${t.driving ? t.bearing : 0}deg)" class="${t.driving ? 'go' : ''}"></i><span>${esc(t.name)}${stale ? ` · ${seenAt(t.at)}` : t.driving ? ` · ${Math.round(t.speed)} km/h` : ''}</span>`;
+    add(ll, el); if (!stale) pts.push(ll);
+  }
+  if (inYard.length) {
+    const el = document.createElement('div'); el.className = 'mk-yard'; el.textContent = `Yard · ${inYard.length}`;
+    el.title = inYard.map(t => t.name).join(', '); add(YARD_PT, el); pts.push(YARD_PT);
+  }
+  if (!geo.fitted && pts.length) {
+    geo.fitted = true;
+    const lats = pts.map(p => p[0]), lngs = pts.map(p => p[1]);
+    geo.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 36, maxZoom: 14, duration: 0 });
+  }
+}
+
+const fShort = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
+const seenAt = d => Date.now() - new Date(d) < 6 * 864e5 ? dayTime(d) : fShort.format(new Date(d)); // Thu 11:18 am, or Oct 22
+
+// The closest site that still needs your step, from where your truck is now.
+function closestForMe() {
+  const L = ui.live, S = ui.snow;
+  if (!L || !S || !S.sites || S.callout.closed_at || !S.my_steps.length) return null;
+  const me = L.trucks.find(t => t.id === L.my_truck); if (!me) return null;
+  let best = null;
+  for (const s of S.sites) {
+    const ll = L.sites[s.id];
+    if (!ll || !STEPS.some(([k]) => S.my_steps.includes(k) && s.steps[k].need && !s.steps[k].at)) continue;
+    const d = metres([me.lat, me.lng], ll);
+    if (!best || d < best.d) best = { s, d, ll };
+  }
+  return best;
+}
+
+const mapToggle = () => `<div class="seg"><button class="${ui.snowMap ? '' : 'on'}" data-act="snow-map" data-v="">List</button><button class="${ui.snowMap ? 'on' : ''}" data-act="snow-map" data-v="1">Map</button></div>`;
+
+// Map mode drops the big header so the map fills the screen (no fight between scrolling the page and moving the map).
+function mapView(title) {
+  const L = ui.live, c = closestForMe();
+  const legend = STEPS.map(([k, n]) => `<span><i style="background:${STEP_COLOR[k]}"></i>${n}</span>`).join('') + '<span><i class="done"></i>Site done</span>';
+  return `<div class="map-top"><b>${title}</b>${mapToggle()}</div>
+    ${c ? `<button class="card sn-next" data-act="map-go" data-lat="${c.ll[0]}" data-lng="${c.ll[1]}"><span class="muted">Closest left for you</span><b>${esc(c.s.code)} ${esc(c.s.name)}</b><span>${km(c.d)}</span></button>` : ''}
+    <div id="map-slot" class="map-slot">${L ? '' : '<p class="muted ctr">Loading the map…</p>'}</div>
+    <div class="map-key">${legend}</div>
+    <p class="muted ctr">${L && L.synced_at ? `Trucks updated ${time(L.synced_at)}. The map refreshes every 30 seconds.` : 'Getting the trucks. The first update takes up to 30 seconds.'}</p>`;
 }
 
 // ---------- time off ----------
@@ -515,7 +633,9 @@ const SCREENS = {
   snow: () => {
     const L = ui.snow;
     if (L.loading) return hero('snowball', 'sky', 'Snow sites', 'Loading…') + SP() + tabs('snow');
-    if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow run yet', 'The list starts by itself when a salt truck leaves the yard at night, or when Barb calls you in.') + SP() + tabs('snow');
+    if (L.none && ui.snowMap) return mapView('No snow run yet') + SP() + tabs('snow');
+    if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow run yet', 'The list starts by itself when a salt truck leaves the yard at night, or when Barb calls you in.') +
+      mapToggle() + SP() + tabs('snow');
     const ended = !!L.callout.closed_at, saltRun = L.callout.kind === 'salt', sites = L.sites, mine = ended ? [] : L.my_steps;
     const done = sites.filter(s => s.done_at).length, allDone = sites.length > 0 && done === sites.length;
     const left = s => STEPS.some(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at);
@@ -555,8 +675,10 @@ const SCREENS = {
     const who = ended ? 'This run is over. A new one starts by itself when a salt truck leaves the yard.'
       : allDone ? 'Every site is done.'
       : can ? `You're in ${esc(L.my_truck)}. You can tick ${can}.` : 'Ticks itself from the trucks. Clock in with your truck to tick your own step.';
-    return `<div class="hero sky"><div class="htxt"><div class="kick">${ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}</h2>
-        <div class="sub">${who}</div></div>${fel(allDone ? 'sticker' : saltRun ? 'salt' : 'snowball')}</div>
+    const head = `<div class="hero sky"><div class="htxt"><div class="kick">${ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}</h2>
+        <div class="sub">${who}</div></div>${fel(allDone ? 'sticker' : saltRun ? 'salt' : 'snowball')}</div>`;
+    if (ui.snowMap) return mapView(`${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}${ended ? ' · last run' : ''}`) + SP() + tabs('snow');
+    return head + `${mapToggle()}
       <div class="card sn-sums">${bars}</div>
       <div class="chips">${chip('all', 'All')}${mine.length ? chip('mine', `Left for me (${sites.filter(left).length})`) : ''}${chip('ready', `Ready to salt (${sites.filter(ready).length})`)}${chip('done', `Done (${done})`)}</div>
       ${groups || '<div class="card good ctr">Nothing here.</div>'}
@@ -604,6 +726,7 @@ function render() {
   document.getElementById('app').innerHTML = top + SCREENS[ui.view]();
   if (ui.busy) document.querySelectorAll('#app button').forEach(b => { b.disabled = true; });
   if (shown !== ui.view) { shown = ui.view; scrollTo(0, 0); } // a new screen starts at the top
+  if (ui.view === 'snow' && ui.snowMap) placeMap();
 }
 
 // ---------- taps ----------
@@ -632,6 +755,8 @@ const ACTS = {
   'prev-week': () => showHours(addDays(ui.weekStart, -7)),
   'next-week': () => showHours(addDays(ui.weekStart, 7)),
   'tab-snow': () => showSnow(),
+  'snow-map': el => showMap(!!el.dataset.v),
+  'map-go': el => geo.map && geo.map.flyTo({ center: [+el.dataset.lng, +el.dataset.lat], zoom: 16 }),
   'snow-show': el => { ui.snowShow = el.dataset.v; render(); },
   'snow-open': el => { ui.snowOpen = ui.snowOpen === el.dataset.id ? null : el.dataset.id; render(); },
   mark: el => markStep(el.dataset.id, el.dataset.step, !!el.dataset.on),
@@ -667,6 +792,7 @@ document.addEventListener('change', onField);
 // Keep the clock and timers moving; refresh when the phone comes back to the app. The snow list reloads every minute while open.
 setInterval(() => { if (['home', 'snow'].includes(ui.view) && !ui.busy) render(); }, 15000);
 setInterval(() => { if (ui.view === 'snow' && !ui.busy) loadSnow(); }, 60000);
+setInterval(() => { if (ui.view === 'snow' && ui.snowMap && document.visibilityState === 'visible' && !ui.busy) loadLive(); }, 30000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || ui.busy) return;
   if (ui.reloadDue) return location.reload();
@@ -674,6 +800,7 @@ document.addEventListener('visibilitychange', () => {
   if (ui.view === 'done') ui.view = 'home';
   if (['home', 'pending', 'timeoff'].includes(ui.view)) loadMe();
   if (ui.view === 'snow') loadSnow();
+  if (ui.view === 'snow' && ui.snowMap) loadLive();
 });
 
 // ---------- start ----------

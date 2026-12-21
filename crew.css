@@ -160,7 +160,6 @@ button.sn-step{cursor:pointer}
 .mc.bad{background:#fdf3f2;color:#8f211b;font-weight:600}
 .mc-kick{font:700 14px Inter,sans-serif;color:var(--org);text-transform:uppercase;letter-spacing:.03em}
 .mc-name{font:800 21px Archivo,sans-serif;line-height:1.15;margin:3px 60px 6px 0;color:var(--ink)}
-.mc-code{display:inline-block;background:var(--org);color:#fff;border-radius:8px;padding:1px 8px;margin-right:8px;font-size:18px;vertical-align:2px}
 .mc-steps{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:15px;color:var(--mute);margin-bottom:10px}
 .mc-steps b{color:var(--ink)}.mc-steps .y b{color:#1f8a4c}
 .mc-line{margin:2px 60px 0 0;font-size:17px;line-height:1.35}

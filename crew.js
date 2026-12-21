@@ -302,7 +302,7 @@ function cardSite(d) {
 const JOB = { plow: 'Plow', walk: 'Walks', salt: 'Salt' };
 function geojson(d) {
   const f = (ll, p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll[1], ll[0]] }, properties: p });
-  const sites = d.sites.map(x => f(x.ll, { id: x.s.id, code: x.s.code, name: x.s.name,
+  const sites = d.sites.map(x => f(x.ll, { id: x.s.id, name: x.s.name,
     state: x.left.length ? 'need' : x.mineDone || x.s.done_at ? 'done' : 'todo' }));
   const yard = d.trucks.filter(x => x.yard && !x.me);
   const trucks = d.trucks.filter(x => !x.yard || x.me).map(x => f([x.t.lat, x.t.lng], {
@@ -332,11 +332,11 @@ async function buildLayers() {
     'circle-radius': z(['match', ['get', 'state'], 'need', 8, 5], ['match', ['get', 'state'], 'need', 14, 8]),
     'circle-color': ['match', ['get', 'state'], 'need', C.need, 'done', C.done, C.todo],
     'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
-  // Sites that need you: the code always (when it fits); the name too once you zoom in. Others: only zoomed in.
+  // Sites go by the names the crew knows them by (the codes are only the list's index). Sites that need you: always,
+  // when it fits; the rest once you zoom in.
   m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites',
     filter: ['any', ['==', ['get', 'state'], 'need'], ['>=', ['zoom'], 13.5]],
-    layout: { 'text-field': ['step', ['zoom'], ['get', 'code'], 14, ['format', ['get', 'code'], {}, '\n', {}, ['get', 'name'], { 'font-scale': .85 }]],
-      'text-font': bold, 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-max-width': 12, 'text-optional': true },
+    layout: { 'text-field': ['get', 'name'], 'text-font': bold, 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-max-width': 10, 'text-optional': true },
     paint: { 'text-color': ['match', ['get', 'state'], 'need', '#7a2e05', 'done', '#14532d', '#3d4a43'], 'text-halo-color': '#fff', 'text-halo-width': 2 } });
   m.addLayer({ id: 'truck-me-ring', type: 'circle', source: 'trucks', filter: ['==', ['get', 'me'], true],
     paint: { 'circle-radius': 24, 'circle-color': C.me, 'circle-opacity': .18 } });
@@ -430,7 +430,7 @@ function mapCard(d) {
     const doneBtns = c.left.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
     return `<div class="mc">${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
       <div class="mc-kick">${c.next ? 'Next for you' : c.left.length ? 'Needs you' : s.done_at ? 'Done' : 'Site'}${dist ? ` · ${dist} away` : ''}</div>
-      <div class="mc-name"><span class="mc-code">${esc(s.code)}</span>${esc(s.name)}</div>
+      <div class="mc-name">${esc(s.name)}</div>
       <div class="mc-steps">${status}</div>
       <div class="mc-btns"><a class="btn ghost mc-go" href="${directions(c.ll)}" target="_blank" rel="noopener">Directions</a>${doneBtns}</div></div>`;
   }
@@ -454,7 +454,7 @@ function mapView() {
     <div class="mapwrap">
       <div id="map-slot" class="map-slot"></div>
       <div class="mp-state">${live}</div>
-      ${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo"><span>${esc(geo.undo.code)} marked ${DONE_WORD[geo.undo.step].toLowerCase()}.</span><button data-act="map-undo">Undo</button></div>` : ''}
+      ${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo"><span>${esc(geo.undo.name)} marked ${DONE_WORD[geo.undo.step].toLowerCase()}.</span><button data-act="map-undo">Undo</button></div>` : ''}
       <div class="mp-btns">${d.me ? '<button data-act="map-me">My truck</button>' : ''}<button data-act="map-all">Show all</button></div>
     </div>
     ${mapCard(d)}`;
@@ -866,7 +866,7 @@ const ACTS = {
   'map-done': async el => {
     const { id, step } = el.dataset, s = ui.snow.sites.find(x => x.id === id);
     await markStep(id, step, true);
-    if (!ui.err) { geo.undo = { id, step, code: s.code, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; render(); setTimeout(render, 2600); }
+    if (!ui.err) { geo.undo = { id, step, name: s.name, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; render(); setTimeout(render, 2600); }
   },
   'map-undo': async () => { const u = geo.undo; geo.undo = null; await markStep(u.id, u.step, false); },
   'map-close': () => { geo.sel = null; render(); },

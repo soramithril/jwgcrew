@@ -243,9 +243,12 @@ async function markStep(id, step, on) {
 // only while someone has the map open AND the trucks are out (tc_live_wanted); otherwise the map rests on the 5-minute spots.
 // No Geotab login here: the phone only reads tc_live_map. Map tiles: OpenFreeMap (free, no key).
 const MAPLIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl';
-const STEP_COLOR = { plow: '#b45309', walk: '#6d28d9', salt: '#1d4ed8' };
-const YARD_PT = [44.40399, -79.69155], YARD_M = 250, STALE_MIN = 120;
-const geo = { map: null, el: null, marks: [], fitted: false, loading: null, got: 0 };
+// Few colours, each with one meaning. Sites: orange = still needs you, green = done, grey = someone else's job.
+// Trucks are all one dark colour (the label says who and what); yours is bright blue, like "you are here".
+const C = { need: '#ea580c', done: '#1f8a4c', todo: '#9aa6a0', truck: '#1f2f3c', me: '#2563eb' };
+const DONE_WORD = { plow: 'Plowed', walk: 'Walks done', salt: 'Salted' };
+const YARD_PT = [44.40399, -79.69155], YARD_M = 250, STALE_MIN = 120, GONE_H = 12;
+const geo = { map: null, el: null, ready: false, fitted: false, loading: null, got: 0, sel: null, undo: null };
 const metres = (a, b) => {
   const r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
   const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
@@ -262,7 +265,7 @@ function loadMapLib() {
 }
 
 async function showMap(on) {
-  ui.snowMap = on; ui.err = ''; render();
+  ui.snowMap = on; ui.err = ''; geo.sel = null; render();
   if (!on) return;
   try { await loadMapLib(); await loadLive(); } catch (e) { ui.err = e.message; render(); }
 }
@@ -270,6 +273,98 @@ async function showMap(on) {
 async function loadLive() {
   try { ui.live = await rpc('tc_live_map', { p_device_key: DEVICE }); geo.got = Date.now(); } catch (e) { ui.err = e.message; }
   if (ui.view === 'snow' && ui.snowMap) render();
+}
+
+// What the map knows, in one place: my steps left per site, and the trucks worth showing.
+function mapData() {
+  const L = ui.live, S = ui.snow && ui.snow.sites ? ui.snow : null, open = S && !S.callout.closed_at;
+  const mine = open ? S.my_steps : [];
+  const leftFor = s => STEPS.filter(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at).map(([k]) => k);
+  // For a truck with a job, "done" means your step is done there; otherwise it means the site is done.
+  const mineDone = s => mine.length > 0 && mine.some(k => s.steps[k].need) && mine.every(k => !s.steps[k].need || s.steps[k].at);
+  const sites = (S ? S.sites : []).filter(s => L.sites[s.id]).map(s => ({ s, ll: L.sites[s.id], left: leftFor(s), mineDone: mineDone(s) }));
+  const now = Date.now();
+  const trucks = L.trucks.filter(t => mins(t.at, now) < GONE_H * 60 || t.id === L.my_truck)
+    .map(t => ({ t, stale: mins(t.at, now) > STALE_MIN, me: t.id === L.my_truck, yard: metres([t.lat, t.lng], YARD_PT) <= YARD_M && !t.driving }));
+  const me = trucks.find(x => x.me);
+  return { L, S, open, mine, sites, trucks, me, leftCount: sites.filter(x => x.left.length).length };
+}
+
+// The site the card shows: the one you tapped, or else the closest one that still needs you.
+function cardSite(d) {
+  if (geo.sel && geo.sel.site) return d.sites.find(x => x.s.id === geo.sel.site) || null;
+  if (!d.me || !d.leftCount) return null;
+  let best = null;
+  for (const x of d.sites) if (x.left.length) { const m = metres([d.me.t.lat, d.me.t.lng], x.ll); if (!best || m < best.m) best = { ...x, m }; }
+  return best && { ...best, next: true };
+}
+
+const JOB = { plow: 'Plow', walk: 'Walks', salt: 'Salt' };
+function geojson(d) {
+  const f = (ll, p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll[1], ll[0]] }, properties: p });
+  const sites = d.sites.map(x => f(x.ll, { id: x.s.id, code: x.s.code, name: x.s.name,
+    state: x.left.length ? 'need' : x.mineDone || x.s.done_at ? 'done' : 'todo' }));
+  const yard = d.trucks.filter(x => x.yard && !x.me);
+  const trucks = d.trucks.filter(x => !x.yard || x.me).map(x => f([x.t.lat, x.t.lng], {
+    id: x.t.id, me: x.me, stale: x.stale, driving: !!x.t.driving, bearing: x.t.bearing || 0,
+    label: x.me ? 'You' : `${x.t.name}${x.stale ? ` · ${seenAt(x.t.at)}` : ''}` }));
+  if (yard.length) trucks.push(f(YARD_PT, { id: 'yard', yard: true, label: `${yard.length} at the yard`, count: String(yard.length) }));
+  return { sites: { type: 'FeatureCollection', features: sites }, trucks: { type: 'FeatureCollection', features: trucks } };
+}
+
+// A white arrow for trucks that are moving (turned by the truck's heading).
+async function arrowImage() {
+  const img = new Image(48, 48);
+  img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><path d="M24 6 38 40 24 31 10 40Z" fill="#fff"/></svg>');
+  await img.decode();
+  return img;
+}
+
+async function buildLayers() {
+  const m = geo.map, bold = ['Noto Sans Bold'], d = geojson(mapData());
+  m.addImage('arrow', await arrowImage(), { pixelRatio: 2 });
+  m.addSource('sites', { type: 'geojson', data: d.sites });
+  m.addSource('trucks', { type: 'geojson', data: d.trucks });
+  const z = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 15, b];
+  m.addLayer({ id: 'site-sel', type: 'circle', source: 'sites', filter: ['==', ['get', 'id'], ''],
+    paint: { 'circle-radius': z(18, 26), 'circle-color': C.need, 'circle-opacity': .25 } });
+  m.addLayer({ id: 'site', type: 'circle', source: 'sites', paint: {
+    'circle-radius': z(['match', ['get', 'state'], 'need', 8, 5], ['match', ['get', 'state'], 'need', 14, 8]),
+    'circle-color': ['match', ['get', 'state'], 'need', C.need, 'done', C.done, C.todo],
+    'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
+  // Sites that need you: the code always (when it fits); the name too once you zoom in. Others: only zoomed in.
+  m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites',
+    filter: ['any', ['==', ['get', 'state'], 'need'], ['>=', ['zoom'], 13.5]],
+    layout: { 'text-field': ['step', ['zoom'], ['get', 'code'], 14, ['format', ['get', 'code'], {}, '\n', {}, ['get', 'name'], { 'font-scale': .85 }]],
+      'text-font': bold, 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-max-width': 12, 'text-optional': true },
+    paint: { 'text-color': ['match', ['get', 'state'], 'need', '#7a2e05', 'done', '#14532d', '#3d4a43'], 'text-halo-color': '#fff', 'text-halo-width': 2 } });
+  m.addLayer({ id: 'truck-me-ring', type: 'circle', source: 'trucks', filter: ['==', ['get', 'me'], true],
+    paint: { 'circle-radius': 24, 'circle-color': C.me, 'circle-opacity': .18 } });
+  m.addLayer({ id: 'truck', type: 'circle', source: 'trucks', paint: {
+    'circle-radius': ['case', ['==', ['get', 'me'], true], 14, ['==', ['get', 'yard'], true], 15, 11],
+    'circle-color': ['case', ['==', ['get', 'me'], true], C.me, ['==', ['get', 'yard'], true], '#123d2a', C.truck],
+    'circle-opacity': ['case', ['==', ['get', 'stale'], true], .4, 1],
+    'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+  m.addLayer({ id: 'truck-arrow', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'driving'], true],
+    layout: { 'icon-image': 'arrow', 'icon-size': 1, 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true } });
+  m.addLayer({ id: 'yard-count', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'yard'], true],
+    layout: { 'text-field': ['get', 'count'], 'text-font': bold, 'text-size': 14, 'text-allow-overlap': true },
+    paint: { 'text-color': '#fff' } });
+  m.addLayer({ id: 'truck-label', type: 'symbol', source: 'trucks',
+    layout: { 'text-field': ['get', 'label'], 'text-font': bold, 'text-size': ['case', ['==', ['get', 'me'], true], 16, 14],
+      'text-anchor': 'left', 'text-offset': [1.4, 0], 'text-optional': true },
+    paint: { 'text-color': ['case', ['==', ['get', 'me'], true], C.me, '#111'], 'text-halo-color': '#fff', 'text-halo-width': 2.5,
+      'text-opacity': ['case', ['==', ['get', 'stale'], true], .6, 1] } });
+  // Fat-finger taps: anything within 24 px counts.
+  m.on('click', e => {
+    const p = e.point, hit = m.queryRenderedFeatures([[p.x - 24, p.y - 24], [p.x + 24, p.y + 24]], { layers: ['truck', 'site'] });
+    // The dot nearest the finger wins (crowded spots have many within reach).
+    const far = f => { const q = m.project(f.geometry.coordinates); return Math.hypot(q.x - p.x, q.y - p.y); };
+    const best = hit.sort((a, b) => far(a) - far(b))[0];
+    geo.sel = !best ? null : best.layer.id === 'site' ? { site: best.properties.id } : best.properties.id === 'yard' ? { yard: true } : { truck: best.properties.id };
+    render();
+  });
+  geo.ready = true;
 }
 
 // The map lives in one element that is moved into each fresh render, so it never reloads.
@@ -280,81 +375,89 @@ function placeMap() {
     geo.el = document.createElement('div'); geo.el.className = 'map';
     slot.appendChild(geo.el);
     geo.map = new maplibregl.Map({ container: geo.el, style: 'https://tiles.openfreemap.org/styles/positron', center: [YARD_PT[1], YARD_PT[0]], zoom: 11, attributionControl: { compact: true } });
-    geo.map.dragRotate.disable(); geo.map.touchZoomRotate.disableRotation();
-    // Zoomed out, sites are dots; zoom in to read their codes.
-    const near = () => geo.el.classList.toggle('near', geo.map.getZoom() >= 13);
-    geo.map.on('zoom', near); near();
-  } else { slot.appendChild(geo.el); geo.map.resize(); }
-  drawMap();
+    geo.map.dragRotate.disable(); geo.map.touchZoomRotate.disableRotation(); geo.map.keyboard.disableRotation();
+    geo.map.once('load', async () => {
+      geo.el.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show'); // credits behind the (i)
+      await buildLayers(); drawMap();
+    });
+  } else { slot.appendChild(geo.el); geo.map.resize(); drawMap(); }
 }
 
 function drawMap() {
-  const L = ui.live, S = ui.snow && ui.snow.sites ? ui.snow : null, ended = S && !!S.callout.closed_at, mine = S && !ended ? S.my_steps : [];
-  geo.marks.forEach(m => m.remove()); geo.marks = [];
-  const add = (ll, el) => { geo.marks.push(new maplibregl.Marker({ element: el }).setLngLat([ll[1], ll[0]]).addTo(geo.map)); };
-  const pts = [];
-  // Sites: the colour of your step = still needs your step, green = done, white = not done yet.
-  for (const s of S ? S.sites : []) {
-    const ll = L.sites[s.id]; if (!ll) continue;
-    const left = STEPS.find(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at);
-    const el = document.createElement('div');
-    el.className = 'mk-site' + (left ? ' left' : s.done_at ? ' done' : '');
-    if (left) el.style.setProperty('--c', STEP_COLOR[left[0]]);
-    el.textContent = s.code; el.title = s.name;
-    add(ll, el); pts.push(ll);
-  }
-  // Trucks. Everything parked in the yard is one marker.
-  const now = Date.now(), inYard = [];
-  for (const t of L.trucks) {
-    const ll = [t.lat, t.lng], stale = mins(t.at, now) > STALE_MIN;
-    if (metres(ll, YARD_PT) <= YARD_M && !t.driving) { inYard.push(t); continue; }
-    const el = document.createElement('div');
-    el.className = 'mk-truck' + (stale ? ' stale' : '') + (t.id === L.my_truck ? ' me' : '');
-    el.style.setProperty('--c', STEP_COLOR[t.does]);
-    el.innerHTML = `<i style="transform:rotate(${t.driving ? t.bearing : 0}deg)" class="${t.driving ? 'go' : ''}"></i><span>${esc(t.name)}${stale ? ` · ${seenAt(t.at)}` : t.driving ? ` · ${Math.round(t.speed)} km/h` : ''}</span>`;
-    add(ll, el); if (!stale) pts.push(ll);
-  }
-  if (inYard.length) {
-    const el = document.createElement('div'); el.className = 'mk-yard'; el.textContent = `Yard · ${inYard.length}`;
-    el.title = inYard.map(t => t.name).join(', '); add(YARD_PT, el); pts.push(YARD_PT);
-  }
-  if (!geo.fitted && pts.length) {
-    geo.fitted = true;
-    const lats = pts.map(p => p[0]), lngs = pts.map(p => p[1]);
-    geo.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 36, maxZoom: 14, duration: 0 });
-  }
+  if (!geo.ready) return;
+  const d = mapData(), g = geojson(d), card = cardSite(d);
+  geo.map.getSource('sites').setData(g.sites);
+  geo.map.getSource('trucks').setData(g.trucks);
+  geo.map.setFilter('site-sel', ['==', ['get', 'id'], card ? card.s.id : '']);
+  if (!geo.fitted) { geo.fitted = true; fitMap(d, true); }
+}
+
+// Show what matters: you and the sites still left for you; if none, every site and truck out working.
+function fitMap(d, first) {
+  const pts = d.sites.filter(x => x.left.length).map(x => x.ll);
+  if (d.me) pts.push([d.me.t.lat, d.me.t.lng]);
+  if (pts.length < 2) d.sites.forEach(x => pts.push(x.ll));
+  d.trucks.filter(x => !x.stale && !x.yard).forEach(x => pts.push([x.t.lat, x.t.lng]));
+  if (!pts.length) pts.push(YARD_PT);
+  const lats = pts.map(p => p[0]), lngs = pts.map(p => p[1]);
+  geo.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
+    { padding: { top: 70, bottom: 40, left: 40, right: 40 }, maxZoom: 15, duration: first ? 0 : 600 });
 }
 
 const fShort = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
 const seenAt = d => Date.now() - new Date(d) < 6 * 864e5 ? dayTime(d) : fShort.format(new Date(d)); // Thu 11:18 am, or Oct 22
-
-// The closest site that still needs your step, from where your truck is now.
-function closestForMe() {
-  const L = ui.live, S = ui.snow;
-  if (!L || !S || !S.sites || S.callout.closed_at || !S.my_steps.length) return null;
-  const me = L.trucks.find(t => t.id === L.my_truck); if (!me) return null;
-  let best = null;
-  for (const s of S.sites) {
-    const ll = L.sites[s.id];
-    if (!ll || !STEPS.some(([k]) => S.my_steps.includes(k) && s.steps[k].need && !s.steps[k].at)) continue;
-    const d = metres([me.lat, me.lng], ll);
-    if (!best || d < best.d) best = { s, d, ll };
-  }
-  return best;
-}
+const directions = ll => `https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}&travelmode=driving`;
 
 const mapToggle = () => `<div class="seg"><button class="${ui.snowMap ? '' : 'on'}" data-act="snow-map" data-v="">List</button><button class="${ui.snowMap ? 'on' : ''}" data-act="snow-map" data-v="1">Map</button></div>`;
 
-// Map mode drops the big header so the map fills the screen (no fight between scrolling the page and moving the map).
-function mapView(title) {
-  const L = ui.live, c = closestForMe();
-  const legend = STEPS.map(([k, n]) => `<span><i style="background:${STEP_COLOR[k]}"></i>${n}</span>`).join('') + '<span><i class="done"></i>Site done</span>';
-  return `<div class="map-top"><b>${title}</b>${mapToggle()}</div>
-    ${c ? `<button class="card sn-next" data-act="map-go" data-lat="${c.ll[0]}" data-lng="${c.ll[1]}"><span class="muted">Closest left for you</span><b>${esc(c.s.code)} ${esc(c.s.name)}</b><span>${km(c.d)}</span></button>` : ''}
-    <div id="map-slot" class="map-slot">${L ? '' : '<p class="muted ctr">Loading the map…</p>'}</div>
-    <div class="map-key">${legend}</div>
-    <p class="muted ctr">${!L ? 'Getting the trucks.' : L.live ? `<b class="live-dot">Live</b> Trucks are out, so the map updates every 30 seconds.${L.synced_at ? ` Last update ${time(L.synced_at)}.` : ''}`
-      : `No trucks are out working right now, so the map checks every 5 minutes. It goes live by itself when they head out.${L.synced_at ? ` Last check ${time(L.synced_at)}.` : ''}`}</p>`;
+// The card at the bottom: one thing at a time, in big type, with big buttons.
+function mapCard(d) {
+  if (ui.err) return `<div class="mc bad" role="alert">${esc(ui.err)}</div>`;
+  const calm = geo.undo && Date.now() - geo.undo.at < 2500; // just ticked one: the next card's button waits a moment, so a double tap can't tick it
+  const sel = geo.sel || {};
+  if (sel.truck || sel.yard) {
+    const t = sel.truck && d.L.trucks.find(x => x.id === sel.truck);
+    const yard = sel.yard ? d.trucks.filter(x => x.yard && !x.me).map(x => x.t.name) : null;
+    return `<div class="mc"><button class="mc-x" data-act="map-close" aria-label="Close">Close</button>${yard
+      ? `<div class="mc-kick">At the yard</div><div class="mc-name">${yard.length} trucks parked</div><p class="mc-line">${esc(yard.join(', '))}</p>`
+      : `<div class="mc-kick">${JOB[t.does]} truck</div><div class="mc-name">${esc(t.name)}</div>
+        <p class="mc-line">${t.driving ? `Driving, ${Math.round(t.speed)} km/h` : 'Parked'} · GPS ${mins(t.at) < 2 ? 'just now' : seenAt(t.at)}</p>`}</div>`;
+  }
+  const c = cardSite(d);
+  if (c) {
+    const s = c.s, dist = d.me ? km(metres([d.me.t.lat, d.me.t.lng], c.ll)) : '';
+    const status = STEPS.filter(([k]) => s.steps[k].need).map(([k, n]) => `<span class="${s.steps[k].at ? 'y' : ''}">${n}: <b>${s.steps[k].at ? time(s.steps[k].at) : 'not yet'}</b></span>`).join('');
+    const doneBtns = c.left.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
+    return `<div class="mc">${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
+      <div class="mc-kick">${c.next ? 'Next for you' : c.left.length ? 'Needs you' : s.done_at ? 'Done' : 'Site'}${dist ? ` · ${dist} away` : ''}</div>
+      <div class="mc-name"><span class="mc-code">${esc(s.code)}</span>${esc(s.name)}</div>
+      <div class="mc-steps">${status}</div>
+      <div class="mc-btns"><a class="btn ghost mc-go" href="${directions(c.ll)}" target="_blank" rel="noopener">Directions</a>${doneBtns}</div></div>`;
+  }
+  const msg = !d.S ? 'No snow run right now. The map shows where the trucks are.'
+    : !d.open ? 'This run is over. Tap a site to see when it was done.'
+    : d.mine.length && !d.leftCount ? 'Nothing left for you. Every site has your step done.'
+    : d.mine.length ? 'Tap an orange site to see it and get directions.'
+    : 'Tap a site or a truck to see it.';
+  return `<div class="mc"><p class="mc-line">${msg}</p></div>`;
+}
+
+// Map mode: the map fills the screen. A plain line on top says how much is left; the card at the bottom says what to do.
+function mapView() {
+  const L = ui.live;
+  if (!L) return `<div class="map-top"><b>Map</b>${mapToggle()}</div><div class="mapwrap"><div id="map-slot" class="map-slot"><p class="muted">Loading the map…</p></div></div>`;
+  const d = mapData();
+  const head = !d.S ? 'Snow map' : !d.open ? 'Last run' : d.mine.length ? (d.leftCount ? `${d.leftCount} left for you` : 'All done for you')
+    : `${d.S.sites.filter(s => s.done_at).length} of ${d.S.sites.length} done`;
+  const live = L.live ? '<span class="mp-live">Live</span>' : `<span class="mp-rest">Updated ${time(L.synced_at)}</span>`;
+  return `<div class="map-top"><b>${head}</b>${mapToggle()}</div>
+    <div class="mapwrap">
+      <div id="map-slot" class="map-slot"></div>
+      <div class="mp-state">${live}</div>
+      ${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo"><span>${esc(geo.undo.code)} marked ${DONE_WORD[geo.undo.step].toLowerCase()}.</span><button data-act="map-undo">Undo</button></div>` : ''}
+      <div class="mp-btns">${d.me ? '<button data-act="map-me">My truck</button>' : ''}<button data-act="map-all">Show all</button></div>
+    </div>
+    ${mapCard(d)}`;
 }
 
 // ---------- time off ----------
@@ -635,7 +738,7 @@ const SCREENS = {
   snow: () => {
     const L = ui.snow;
     if (L.loading) return hero('snowball', 'sky', 'Snow sites', 'Loading…') + SP() + tabs('snow');
-    if (L.none && ui.snowMap) return mapView('No snow run yet') + SP() + tabs('snow');
+    if (L.none && ui.snowMap) return mapView() + tabs('snow');
     if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow run yet', 'The list starts by itself when a salt truck leaves the yard at night, or when Barb calls you in.') +
       mapToggle() + SP() + tabs('snow');
     const ended = !!L.callout.closed_at, saltRun = L.callout.kind === 'salt', sites = L.sites, mine = ended ? [] : L.my_steps;
@@ -679,7 +782,7 @@ const SCREENS = {
       : can ? `You're in ${esc(L.my_truck)}. You can tick ${can}.` : 'Ticks itself from the trucks. Clock in with your truck to tick your own step.';
     const head = `<div class="hero sky"><div class="htxt"><div class="kick">${ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}</h2>
         <div class="sub">${who}</div></div>${fel(allDone ? 'sticker' : saltRun ? 'salt' : 'snowball')}</div>`;
-    if (ui.snowMap) return mapView(`${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}${ended ? ' · last run' : ''}`) + SP() + tabs('snow');
+    if (ui.snowMap) return mapView() + tabs('snow');
     return head + `${mapToggle()}
       <div class="card sn-sums">${bars}</div>
       <div class="chips">${chip('all', 'All')}${mine.length ? chip('mine', `Left for me (${sites.filter(left).length})`) : ''}${chip('ready', `Ready to salt (${sites.filter(ready).length})`)}${chip('done', `Done (${done})`)}</div>
@@ -725,7 +828,9 @@ const SP = () => (ui.err ? `<div class="card bad" role="alert">${esc(ui.err)}</d
 let shown = '';
 function render() {
   const top = `<div class="top"><span class="brand">JWG Crew</span><span>${time(Date.now())}</span></div>`;
-  document.getElementById('app').innerHTML = top + SCREENS[ui.view]();
+  const app = document.getElementById('app');
+  app.classList.toggle('full', ui.view === 'snow' && ui.snowMap); // the map screen is exactly one screen tall
+  app.innerHTML = top + SCREENS[ui.view]();
   if (ui.busy) document.querySelectorAll('#app button').forEach(b => { b.disabled = true; });
   if (shown !== ui.view) { shown = ui.view; scrollTo(0, 0); } // a new screen starts at the top
   if (ui.view === 'snow' && ui.snowMap) placeMap();
@@ -758,7 +863,20 @@ const ACTS = {
   'next-week': () => showHours(addDays(ui.weekStart, 7)),
   'tab-snow': () => showSnow(),
   'snow-map': el => showMap(!!el.dataset.v),
-  'map-go': el => geo.map && geo.map.flyTo({ center: [+el.dataset.lng, +el.dataset.lat], zoom: 16 }),
+  'map-done': async el => {
+    const { id, step } = el.dataset, s = ui.snow.sites.find(x => x.id === id);
+    await markStep(id, step, true);
+    if (!ui.err) { geo.undo = { id, step, code: s.code, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; render(); setTimeout(render, 2600); }
+  },
+  'map-undo': async () => { const u = geo.undo; geo.undo = null; await markStep(u.id, u.step, false); },
+  'map-close': () => { geo.sel = null; render(); },
+  'map-me': () => {
+    const d = mapData(), c = cardSite(d); if (!d.me) return;
+    const pts = [[d.me.t.lng, d.me.t.lat], ...(c ? [[c.ll[1], c.ll[0]]] : [])];
+    geo.map.fitBounds([[Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1]))], [Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))]],
+      { padding: { top: 80, bottom: 50, left: 60, right: 60 }, maxZoom: 15, duration: 600 });
+  },
+  'map-all': () => fitMap(mapData(), false),
   'snow-show': el => { ui.snowShow = el.dataset.v; render(); },
   'snow-open': el => { ui.snowOpen = ui.snowOpen === el.dataset.id ? null : el.dataset.id; render(); },
   mark: el => markStep(el.dataset.id, el.dataset.step, !!el.dataset.on),

@@ -160,3 +160,4 @@ button.sn-step{cursor:pointer}
 .mk-truck.me i{width:24px;height:24px;outline:3px solid var(--c);outline-offset:2px}
 .mk-truck.stale{opacity:.45}
 .mk-yard{font:700 12px Inter,sans-serif;background:var(--g);color:#fff;padding:5px 9px;border-radius:99px;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.live-dot{color:#1f8a4c;margin-right:4px}.live-dot::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#1f8a4c;margin-right:5px;vertical-align:1px;animation:snp 1.6s ease-in-out infinite}

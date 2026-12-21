@@ -239,12 +239,13 @@ async function markStep(id, step, on) {
 }
 
 // ---------- live map (Snow sites tab) ----------
-// Where each snow truck is now. The server asks Geotab every 30 s, but only while someone has the map open,
-// so a closed map costs nothing. No Geotab login here: the phone only reads tc_live_map. Map tiles: OpenFreeMap (free, no key).
+// Where each snow truck is now. The server notes every truck's spot every 5 minutes anyway. It asks Geotab every 30 s
+// only while someone has the map open AND the trucks are out (tc_live_wanted); otherwise the map rests on the 5-minute spots.
+// No Geotab login here: the phone only reads tc_live_map. Map tiles: OpenFreeMap (free, no key).
 const MAPLIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl';
 const STEP_COLOR = { plow: '#b45309', walk: '#6d28d9', salt: '#1d4ed8' };
 const YARD_PT = [44.40399, -79.69155], YARD_M = 250, STALE_MIN = 120;
-const geo = { map: null, el: null, marks: [], fitted: false, loading: null };
+const geo = { map: null, el: null, marks: [], fitted: false, loading: null, got: 0 };
 const metres = (a, b) => {
   const r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
   const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
@@ -267,7 +268,7 @@ async function showMap(on) {
 }
 
 async function loadLive() {
-  try { ui.live = await rpc('tc_live_map', { p_device_key: DEVICE }); } catch (e) { ui.err = e.message; }
+  try { ui.live = await rpc('tc_live_map', { p_device_key: DEVICE }); geo.got = Date.now(); } catch (e) { ui.err = e.message; }
   if (ui.view === 'snow' && ui.snowMap) render();
 }
 
@@ -352,7 +353,8 @@ function mapView(title) {
     ${c ? `<button class="card sn-next" data-act="map-go" data-lat="${c.ll[0]}" data-lng="${c.ll[1]}"><span class="muted">Closest left for you</span><b>${esc(c.s.code)} ${esc(c.s.name)}</b><span>${km(c.d)}</span></button>` : ''}
     <div id="map-slot" class="map-slot">${L ? '' : '<p class="muted ctr">Loading the map…</p>'}</div>
     <div class="map-key">${legend}</div>
-    <p class="muted ctr">${L && L.synced_at ? `Trucks updated ${time(L.synced_at)}. The map refreshes every 30 seconds.` : 'Getting the trucks. The first update takes up to 30 seconds.'}</p>`;
+    <p class="muted ctr">${!L ? 'Getting the trucks.' : L.live ? `<b class="live-dot">Live</b> Trucks are out, so the map updates every 30 seconds.${L.synced_at ? ` Last update ${time(L.synced_at)}.` : ''}`
+      : `No trucks are out working right now, so the map checks every 5 minutes. It goes live by itself when they head out.${L.synced_at ? ` Last check ${time(L.synced_at)}.` : ''}`}</p>`;
 }
 
 // ---------- time off ----------
@@ -792,7 +794,11 @@ document.addEventListener('change', onField);
 // Keep the clock and timers moving; refresh when the phone comes back to the app. The snow list reloads every minute while open.
 setInterval(() => { if (['home', 'snow'].includes(ui.view) && !ui.busy) render(); }, 15000);
 setInterval(() => { if (ui.view === 'snow' && !ui.busy) loadSnow(); }, 60000);
-setInterval(() => { if (ui.view === 'snow' && ui.snowMap && document.visibilityState === 'visible' && !ui.busy) loadLive(); }, 30000);
+// Live: every 30 s. Resting: every 2 minutes (the spots only change every 5 anyway), which also notices when it goes live.
+setInterval(() => {
+  if (ui.view !== 'snow' || !ui.snowMap || document.visibilityState !== 'visible' || ui.busy) return;
+  if ((ui.live && ui.live.live) || Date.now() - geo.got >= 115000) loadLive();
+}, 30000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || ui.busy) return;
   if (ui.reloadDue) return location.reload();

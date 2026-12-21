@@ -20,7 +20,7 @@ const ui = {
   reason: '', other: '',
   week: null, weekStart: null, done: null, locCode: 0,
   truckFor: 'in', truckPick: null,  // truck screen: 'in' = clock in, 'switch' = switch mid-shift
-  snow: null, snowLeft: false, snowOpen: null, // snow list: {loading} | {none} | the tc_snow_list result
+  snow: null, snowShow: 'all', snowOpen: null, // snow list: {loading} | {none} | the tc_snow_list result
   to: null,        // time off form {start, end, endSet, kind, note}
 };
 
@@ -211,6 +211,7 @@ async function showHours(start) {
 
 // ---------- snow site list (snow or salt call-out) ----------
 const CALLOUT = { snow: 'Snow call-out', salt: 'Salt call-out', other: 'Call-out' };
+const STEPS = [['plow', 'Plow'], ['walk', 'Walks'], ['salt', 'Salt']];
 const SNOW_GROUPS = [
   ['E', 'Downtown & East End', '#00732e'], ['N', 'North End', '#2563eb'], ['W', 'West End', '#9333ea'],
   ['A', 'Essa & Ardagh', '#db2777'], ['SB', 'South End · Bayview side', '#ea580c'], ['SV', 'South End · Veterans side', '#0891b2'],
@@ -229,9 +230,10 @@ async function loadSnow() {
   if (ui.view === 'snow') render();
 }
 
-async function salted(id) {
+// Tick or untick one step at a site. The server only lets you tick the step your truck does.
+async function markStep(id, step, on) {
   ui.err = ''; ui.busy = 'Saving…'; render();
-  try { ui.snow = await rpc('tc_snow_tap', { p_device_key: DEVICE, p_location_id: id }); } catch (e) { ui.err = e.message; }
+  try { ui.snow = await rpc('tc_snow_mark', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); } catch (e) { ui.err = e.message; }
   ui.busy = ''; render();
 }
 
@@ -509,38 +511,56 @@ const SCREENS = {
       ${SP()}` + tabs('hours');
   },
 
-  // Look and wording from practice/snow.js (snowPhone), which Jake approved.
+  // Three steps per site: Plow (tractors), Walks (sidewalk pickups), Salt (salt trucks). GPS ticks them; you can tick your own step.
   snow: () => {
     const L = ui.snow;
     if (L.loading) return hero('snowball', 'sky', 'Snow sites', 'Loading…') + SP() + tabs('snow');
     if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow run yet', 'The list starts by itself when a salt truck leaves the yard at night, or when Barb calls you in.') + SP() + tabs('snow');
-    const ended = !!L.callout.closed_at, salt = L.callout.kind === 'salt' && !ended, sites = L.sites;
-    const done = sites.filter(s => s.done_at).length, nowCount = sites.filter(s => s.now).length, allDone = sites.length > 0 && done === sites.length;
+    const ended = !!L.callout.closed_at, saltRun = L.callout.kind === 'salt', sites = L.sites, mine = ended ? [] : L.my_steps;
+    const done = sites.filter(s => s.done_at).length, allDone = sites.length > 0 && done === sites.length;
+    const left = s => STEPS.some(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at);
+    const ready = s => s.steps.salt.need && !s.steps.salt.at && (!s.steps.plow.need || s.steps.plow.at);
+    const show = { all: () => true, mine: left, ready, done: s => s.done_at }[ui.snowShow] || (() => true);
+    const bars = STEPS.map(([k, name]) => {
+      const need = sites.filter(s => s.steps[k].need), n = need.filter(s => s.steps[k].at).length;
+      return `<div class="sn-sum"><span>${name}</span><b><i class="st-${k}" style="width:${need.length ? (n / need.length * 100).toFixed(1) : 0}%"></i></b><span>${n} of ${need.length}</span></div>`;
+    }).join('');
+    const chip = (v, label) => `<button class="chip ${ui.snowShow === v ? 'on' : ''}" data-act="snow-show" data-v="${v}">${label}</button>`;
     const groups = SNOW_GROUPS.map(([g, name, color]) => {
       const gs = sites.filter(s => s.group === g);
-      const rows = gs.filter(s => !ui.snowLeft || !s.done_at).map(s => {
-        // Plowed / shoveled and salted are shown apart: the Hinos and flatbed salt, everything else plows or shovels.
-        const marks = [s.plowed_at && `<span class="sn-st sn-ok">Plowed ${time(s.plowed_at)}</span>`, s.salted_at && `<span class="sn-st sn-salt">Salted ${time(s.salted_at)}</span>`].filter(Boolean);
-        let right = marks.length ? `<span class="sn-marks">${marks.join('')}</span>` : '<span class="sn-st sn-no">Not yet</span>', cls = s.done_at ? 'ok' : '';
-        if (s.now) { const v = s.now[0]; right = `<span class="sn-st sn-now"><i></i>${esc(v.truck)} · ${mins(v.since)}m</span>`; cls += ' now'; }
-        if (!marks.length && !s.now && s.visits) right = '<span class="sn-st sn-past">Drove past?</span>';
-        const tap = salt && !s.done_at ? `<span class="sn-tap" role="button" data-act="salted" data-id="${esc(s.id)}">Salted</span>` : '';
+      const rows = gs.filter(show).map(s => {
+        const cells = STEPS.map(([k, label]) => {
+          const st = s.steps[k], can = mine.includes(k) && st.need, m = st.mark;
+          const val = !st.need ? 'Not needed' : st.at ? time(st.at) : can ? 'Tap if done' : 'Not yet';
+          const cls = `sn-step st-${k} ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}`;
+          const inner = `<span>${label}</span><b>${val}</b>`;
+          // Your own tick can be undone; GPS ticks and other people's ticks can't.
+          if (can && (!st.at || (m && m.mine))) return `<button class="${cls}" data-act="mark" data-id="${esc(s.id)}" data-step="${k}" data-on="${st.at ? '' : '1'}">${inner}</button>`;
+          return `<div class="${cls}">${inner}</div>`;
+        }).join('');
+        const p = s.steps.plow.at, sa = s.steps.salt.at;
+        const note = s.now ? `<span class="sn-st sn-now"><i></i>${esc(s.now[0].truck)} here now</span>`
+          : p && sa && sa < p ? '<span class="sn-st sn-past">Salted before plow</span>' : '';
         const detail = ui.snowOpen !== s.id ? '' : `<div class="sn-detail">${(s.visits || []).map(v => {
           const m = v.open ? mins(v.arrive) : v.min;
           return `<div><b>${esc(v.truck)}</b> · ${time(v.arrive)}${v.open ? ', still there' : `–${time(v.depart)}`} · ${m < 1 ? `${Math.round(m * 60)} sec` : `${Math.round(m)} min`}${
             v.counts || v.open ? '' : ' <span class="muted">(too short to count)</span>'}</div>`;
-        }).join('')}${s.tapped_by ? `<div><b>Salted</b> · tapped by ${esc(s.tapped_by)}</div>` : ''}${
-          !s.visits && !s.tapped_by ? '<div class="muted">No truck has stopped here yet.</div>' : ''}</div>`;
-        return `<button class="sn-row ${cls}" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${right}${tap}</button>${detail}`;
+        }).join('')}${STEPS.filter(([k]) => s.steps[k].mark).map(([k, label]) => `<div><b>${label}</b> · ticked by ${esc(s.steps[k].mark.by)} at ${time(s.steps[k].mark.at)}</div>`).join('')}${
+          !s.visits && !STEPS.some(([k]) => s.steps[k].mark) ? '<div class="muted">No truck has stopped here yet.</div>' : ''}</div>`;
+        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}"><button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${note}</button><div class="sn-steps">${cells}</div>${detail}</div>`;
       }).join('');
-      return rows ? `<div class="sn-group"><div class="sn-gh"><span style="color:${color}">●</span> ${esc(name)}<span class="muted">${gs.filter(s => s.done_at).length} of ${gs.length}</span></div>${rows}</div>` : '';
+      return rows ? `<div class="sn-group"><div class="sn-gh"><span class="sn-dot" style="background:${color}"></span>${esc(name)}<span class="muted">${gs.filter(s => s.done_at).length} of ${gs.length}</span></div>${rows}</div>` : '';
     }).join('');
-    return `<div class="hero sky"><div class="htxt"><div class="kick">${ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${done} of ${sites.length} ${L.callout.kind === 'salt' ? 'salted' : 'done'}</h2>
-        <div class="sub">${ended ? 'This run is over. A new one starts by itself when a salt truck leaves the yard.' : allDone ? 'Every site is done.' : `${nowCount ? `${nowCount} being done right now. ` : ''}${salt ? 'Ticks itself. Salters can tap too.' : 'Ticks itself from the trucks.'}`}</div></div>${fel(allDone ? 'sticker' : salt ? 'salt' : 'snowball')}</div>
-      <div class="sn-bar"><i style="width:${sites.length ? (done / sites.length * 100).toFixed(1) : 0}%"></i></div>
-      <div class="chips"><button class="chip ${ui.snowLeft ? '' : 'on'}" data-act="snow-left" data-v="">All sites</button><button class="chip ${ui.snowLeft ? 'on' : ''}" data-act="snow-left" data-v="1">Left to do (${sites.length - done})</button></div>
-      ${groups || '<div class="card good ctr">Nothing left. Go home.</div>'}
-      <p class="muted ctr">Tap a site to see which trucks were there.${salt ? ' "Salted" is optional: for the salters who like to tick as they go.' : ''}${L.synced_at ? `<br>Trucks checked at ${time(L.synced_at)}.` : ''}</p>
+    const can = mine.map(k => STEPS.find(x => x[0] === k)[1]).join(' and ');
+    const who = ended ? 'This run is over. A new one starts by itself when a salt truck leaves the yard.'
+      : allDone ? 'Every site is done.'
+      : can ? `You're in ${esc(L.my_truck)}. You can tick ${can}.` : 'Ticks itself from the trucks. Clock in with your truck to tick your own step.';
+    return `<div class="hero sky"><div class="htxt"><div class="kick">${ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}</h2>
+        <div class="sub">${who}</div></div>${fel(allDone ? 'sticker' : saltRun ? 'salt' : 'snowball')}</div>
+      <div class="card sn-sums">${bars}</div>
+      <div class="chips">${chip('all', 'All')}${mine.length ? chip('mine', `Left for me (${sites.filter(left).length})`) : ''}${chip('ready', `Ready to salt (${sites.filter(ready).length})`)}${chip('done', `Done (${done})`)}</div>
+      ${groups || '<div class="card good ctr">Nothing here.</div>'}
+      <p class="muted ctr">Tap a site name to see which trucks were there.${L.synced_at ? `<br>Trucks checked at ${time(L.synced_at)}.` : ''}</p>
       ${SP()}` + tabs('snow');
   },
 
@@ -612,9 +632,9 @@ const ACTS = {
   'prev-week': () => showHours(addDays(ui.weekStart, -7)),
   'next-week': () => showHours(addDays(ui.weekStart, 7)),
   'tab-snow': () => showSnow(),
-  'snow-left': el => { ui.snowLeft = !!el.dataset.v; render(); },
+  'snow-show': el => { ui.snowShow = el.dataset.v; render(); },
   'snow-open': el => { ui.snowOpen = ui.snowOpen === el.dataset.id ? null : el.dataset.id; render(); },
-  salted: el => salted(el.dataset.id),
+  mark: el => markStep(el.dataset.id, el.dataset.step, !!el.dataset.on),
   'tab-timeoff': () => { ui.err = ''; ui.view = 'timeoff'; render(); loadMe(); },
   'to-new': () => newTimeoff(),
   'to-kind': el => { ui.to.kind = el.dataset.id; render(); },

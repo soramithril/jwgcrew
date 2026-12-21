@@ -79,20 +79,31 @@ textarea{width:100%;min-height:84px;border:1.5px solid #cfd8d2;border-radius:16p
 .to p.muted{margin-top:3px}
 .to .link.in{display:block;padding:6px 0 0}
 .hero.sky{background:linear-gradient(135deg,#e8f2fb,#cfe3f5);color:#14324b}
-.sn-bar{height:10px;border-radius:99px;background:#e6eef0;overflow:hidden;margin-top:-4px}
-.sn-bar i{display:block;height:100%;background:linear-gradient(90deg,#0891b2,#1f8a4c);transition:width .3s}
-.sn-group{display:flex;flex-direction:column;gap:4px}
-.sn-gh{display:flex;gap:6px;align-items:center;font-weight:700;font-size:13px;margin:4px 0 2px}.sn-gh .muted{margin-left:auto;font-weight:600}
-.sn-row{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:#f5f7f6;border:1.5px solid transparent;border-radius:12px;padding:8px 10px;color:var(--ink);font:14px Inter,sans-serif}
-.sn-row.ok{background:#eef8f1}.sn-row.now{border-color:#0891b2;background:#eaf7fb}
-.sn-code{color:#fff;font-weight:800;font-size:11px;border-radius:7px;padding:3px 6px;min-width:40px;text-align:center}
-.sn-name{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sn-st{font-size:12px;font-weight:700;white-space:nowrap}.sn-no{color:#9aa7a0}.sn-ok{color:var(--ok)}.sn-past{color:#b7791f}
+.sn-sums{display:grid;gap:8px;padding:12px 14px}
+.sn-sum{display:grid;grid-template-columns:52px minmax(0,1fr) 64px;align-items:center;gap:10px;font-size:13px;font-weight:700}
+.sn-sum b{height:8px;border-radius:8px;background:#e9eeeb;overflow:hidden}.sn-sum b i{display:block;height:100%;transition:width .3s}
+.sn-sum span:last-child{text-align:right;color:var(--mute);font-weight:600}
+.st-plow{--c:#b45309}.st-walk{--c:#6d28d9}.st-salt{--c:#1d4ed8}.sn-sum i{background:var(--c)}
+.sn-group{display:flex;flex-direction:column;gap:6px}
+.sn-gh{display:flex;gap:8px;align-items:center;font-weight:700;font-size:13px;margin:8px 2px 0}.sn-gh .muted{margin-left:auto;font-weight:600}
+.sn-dot{width:8px;height:8px;border-radius:50%}
+.sn-site{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.sn-site.ok{background:#f6fbf8}.sn-site.now{border-color:#0891b2}
+.sn-head{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border:0;padding:10px 12px 6px;color:var(--ink);font:14px Inter,sans-serif}
+.sn-code{color:#fff;font-weight:800;font-size:11px;border-radius:6px;padding:3px 6px;min-width:40px;text-align:center}
+.sn-name{flex:1;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sn-st{font-size:12px;font-weight:700;white-space:nowrap}.sn-past{color:#b7791f}
 .sn-now{color:#0891b2;display:flex;align-items:center;gap:5px}
 .sn-now i{width:8px;height:8px;border-radius:50%;background:#0891b2;animation:snp 1.2s infinite}
 @keyframes snp{50%{opacity:.25}}
-.sn-tap{font-size:12px;font-weight:800;color:#fff;background:var(--ok);border-radius:9px;padding:5px 9px;margin-left:2px}
-.sn-detail{font-size:13px;padding:4px 10px 8px 58px;display:flex;flex-direction:column;gap:3px}
+.sn-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 12px 12px}
+.sn-step{display:flex;flex-direction:column;gap:1px;min-height:44px;justify-content:center;border-radius:10px;padding:6px 9px;background:#f3f6f4;border:1.5px solid transparent;text-align:left;font:12px Inter,sans-serif;color:var(--mute)}
+.sn-step span{font-weight:600}.sn-step b{font-size:13px;color:#9aa7a0;font-weight:700}
+.sn-step.yes{background:color-mix(in srgb,var(--c) 11%,#fff);color:var(--c)}.sn-step.yes b{color:var(--c)}
+.sn-step.can{background:var(--c);color:#fffd}.sn-step.can b{color:#fff}
+.sn-step.na{background:none;border:1.5px dashed #e0e6e2}.sn-step.na b{color:#c3ccc7;font-weight:600}
+button.sn-step{cursor:pointer}
+.sn-detail{font-size:13px;padding:0 12px 12px;display:flex;flex-direction:column;gap:3px}
 
 /* Home Screen how-to: a little phone playing 4 scenes on a 12 s loop */
 .demo{position:relative;height:330px}
@@ -122,4 +133,4 @@ textarea{width:100%;min-height:84px;border:1.5px solid #cfd8d2;border-radius:16p
 @keyframes d-tap{0%{opacity:0;transform:scale(1.5)}8%{opacity:1;transform:scale(1)}12%{transform:scale(.7)}15%{transform:scale(1)}23%{opacity:1}25%,100%{opacity:0}}
 .f-share{left:56px;top:211px}.f-row{left:65px;top:150px}.f-add{left:111px;top:12px}.f-app{left:58px;top:60px}
 .f-dots{left:113px;top:14px}.f-menu{left:70px;top:142px}.f-inst{left:95px;top:166px}
-.sn-marks{display:flex;flex-direction:column;align-items:flex-end;gap:2px;margin-left:auto}.sn-salt{color:#1d4ed8}
+

@@ -2,7 +2,7 @@
 // Only the files below are handled. Everything else (Supabase RPCs, fonts, /practice/, /admin/) goes straight to the network.
 // Shell files come from the network first (checked fresh, past the browser's own cache), and from the phone's copy only when
 // there's no signal. So an update shows up the next time the app loads, not two opens later.
-const CACHE = 'jwgcrew-v6';
+const CACHE = 'jwgcrew-v7';
 const SHELL = [
   './', 'index.html', 'crew.css', 'crew.js', 'config.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',

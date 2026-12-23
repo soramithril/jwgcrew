@@ -101,24 +101,29 @@ textarea{min-height:96px;resize:vertical}
 /* snow site list */
 .sn-sums{display:grid;gap:10px}
 .sn-sum{display:grid;grid-template-columns:64px minmax(0,1fr) 84px;align-items:center;gap:10px;font-size:16px;font-weight:700}
-.sn-sum b{height:10px;border-radius:8px;background:var(--soft);overflow:hidden}.sn-sum b i{display:block;height:100%;background:var(--go);transition:width .3s}
+.sn-sum b{height:10px;border-radius:8px;background:var(--soft);overflow:hidden}.sn-sum b i{display:block;height:100%;background:var(--c);transition:width .3s}
 .sn-sum span:last-child{text-align:right;color:var(--mute)}
-.sn-group{display:flex;flex-direction:column;gap:8px}
+/* One colour per step, the same on the bars and on every site: Plow brown, Walks purple, Salt blue. */
+.st-plow{--c:#b45309}.st-walk{--c:#6d28d9}.st-salt{--c:#1d4ed8}
+html.night .st-plow{--c:#f5a04a}html.night .st-walk{--c:#b79bff}html.night .st-salt{--c:#7fb0ff}
+.sn-dot{width:10px;height:10px;border-radius:50%}
+.chips.sm{gap:8px}.chips.sm .chip{min-height:48px;padding:8px 14px;font-size:16px}
+.sn-group{display:flex;flex-direction:column;gap:6px}
 .sn-gh{display:flex;gap:8px;align-items:center;font-weight:800;font-size:17px;margin:10px 2px 0}.sn-gh .muted{margin-left:auto;font-weight:700}
 .sn-site{background:var(--card);border:2px solid var(--line);border-radius:16px;overflow:hidden}
 .sn-site.ok{background:var(--ok-bg)}.sn-site.now{border-color:var(--go)}
-.sn-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;width:100%;min-height:52px;text-align:left;background:none;border:0;padding:10px 14px 6px;color:var(--ink);font-size:18px}
-.sn-code{color:var(--mute);font-weight:700;font-size:14px;min-width:38px}
+.sn-head{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;width:100%;min-height:44px;text-align:left;background:none;border:0;padding:8px 12px 4px;color:var(--ink);font-size:18px}
+.sn-code{color:#fff;font-weight:800;font-size:13px;border-radius:7px;padding:4px 7px;min-width:44px;text-align:center}
 .sn-name{flex:1 1 60%;min-width:0;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sn-st{order:3;flex-basis:100%;font-size:15px;font-weight:700}.sn-past{color:var(--warn)}
 .sn-now{color:var(--go);display:flex;align-items:center;gap:6px}
 .sn-now i{width:10px;height:10px;border-radius:50%;background:var(--go);animation:snp 1.2s infinite}
 @keyframes snp{50%{opacity:.25}}
-.sn-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0 12px 12px}
-.sn-step{display:flex;flex-direction:column;gap:1px;min-height:60px;justify-content:center;border-radius:12px;padding:6px 10px;background:var(--soft);border:2px solid transparent;text-align:left;font-size:14px;color:var(--mute)}
+.sn-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 10px 10px}
+.sn-step{display:flex;flex-direction:column;gap:1px;min-height:52px;justify-content:center;border-radius:12px;padding:5px 10px;background:var(--soft);border:2px solid transparent;text-align:left;font-size:14px;color:var(--mute)}
 .sn-step span{font-weight:700}.sn-step b{font-size:16px;font-weight:800;color:var(--mute)}
-.sn-step.yes{background:var(--ok-bg);color:var(--ok-ink)}.sn-step.yes b{color:var(--ok-ink)}
-.sn-step.can{background:var(--warn);color:var(--on)}.sn-step.can b{color:var(--on)}
+.sn-step.yes{background:color-mix(in srgb,var(--c) 14%,var(--card));color:var(--c)}.sn-step.yes b{color:var(--c)}
+.sn-step.can{background:var(--c);color:var(--on)}.sn-step.can b{color:var(--on)}
 .sn-step.na{background:none;border:2px dashed var(--line)}
 .sn-detail{font-size:16px;padding:0 14px 12px;display:flex;flex-direction:column;gap:4px}
 @media (prefers-reduced-motion:reduce){.spin,.sn-now i,.mp-live::before{animation:none}}

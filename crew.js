@@ -814,20 +814,21 @@ const SCREENS = {
     const ended = !!L.callout.closed_at, saltRun = L.callout.kind === 'salt', sites = L.sites, mine = ended ? [] : L.my_steps;
     const done = sites.filter(s => s.done_at).length, allDone = sites.length > 0 && done === sites.length;
     const left = s => STEPS.some(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at);
-    const showing = mine.length && ui.snowShow === 'mine' ? 'mine' : 'all';
-    const show = showing === 'mine' ? left : () => true;
+    const ready = s => s.steps.salt.need && !s.steps.salt.at && (!s.steps.plow.need || s.steps.plow.at);
+    const showing = ui.snowShow === 'mine' && !mine.length ? 'all' : ui.snowShow;
+    const show = { all: () => true, mine: left, ready, done: s => s.done_at }[showing] || (() => true);
     const bars = STEPS.map(([k, name]) => {
       const need = sites.filter(s => s.steps[k].need), n = need.filter(s => s.steps[k].at).length;
-      return `<div class="sn-sum"><span>${name}</span><b><i style="width:${need.length ? (n / need.length * 100).toFixed(1) : 0}%"></i></b><span>${n} of ${need.length}</span></div>`;
+      return `<div class="sn-sum"><span>${name}</span><b><i class="st-${k}" style="width:${need.length ? (n / need.length * 100).toFixed(1) : 0}%"></i></b><span>${n} of ${need.length}</span></div>`;
     }).join('');
     const chip = (v, label) => `<button class="chip ${showing === v ? 'on' : ''}" data-act="snow-show" data-v="${v}">${label}</button>`;
-    const groups = SNOW_GROUPS.map(([g, name]) => {
+    const groups = SNOW_GROUPS.map(([g, name, color]) => {
       const gs = sites.filter(s => s.group === g);
       const rows = gs.filter(show).map(s => {
         const cells = STEPS.map(([k, label]) => {
           const st = s.steps[k], can = mine.includes(k) && st.need, m = st.mark;
           const val = !st.need ? 'Not needed' : st.at ? time(st.at) : can ? 'Tap if done' : 'Not yet';
-          const cls = `sn-step ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}`;
+          const cls = `sn-step st-${k} ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}`;
           const inner = `<span>${label}</span><b>${val}</b>`;
           // Your own tick can be undone; GPS ticks and other people's ticks can't.
           if (can && (!st.at || (m && m.mine))) return `<button class="${cls}" data-act="mark" data-id="${esc(s.id)}" data-step="${k}" data-on="${st.at ? '' : '1'}">${inner}</button>`;
@@ -842,9 +843,9 @@ const SCREENS = {
             v.counts || v.open ? '' : ' <span class="muted">(too short to count)</span>'}</div>`;
         }).join('')}${STEPS.filter(([k]) => s.steps[k].mark).map(([k, label]) => `<div><b>${label}</b> · ticked by ${esc(s.steps[k].mark.by)} at ${time(s.steps[k].mark.at)}</div>`).join('')}${
           !s.visits && !STEPS.some(([k]) => s.steps[k].mark) ? '<div class="muted">No truck has stopped here yet.</div>' : ''}</div>`;
-        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}"><button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-name">${esc(s.name)}</span>${note}<span class="sn-code">${esc(s.code)}</span></button><div class="sn-steps">${cells}</div>${detail}</div>`;
+        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}"><button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${note}</button><div class="sn-steps">${cells}</div>${detail}</div>`;
       }).join('');
-      return rows ? `<div class="sn-group"><div class="sn-gh">${esc(name)}<span class="muted">${gs.filter(s => s.done_at).length} of ${gs.length}</span></div>${rows}</div>` : '';
+      return rows ? `<div class="sn-group"><div class="sn-gh"><span class="sn-dot" style="background:${color}"></span>${esc(name)}<span class="muted">${gs.filter(s => s.done_at).length} of ${gs.length}</span></div>${rows}</div>` : '';
     }).join('');
     const can = mine.map(k => STEPS.find(x => x[0] === k)[1]).join(' and ');
     const who = ended ? 'This run is over. A new one starts by itself when a salt truck leaves the yard.'
@@ -854,8 +855,8 @@ const SCREENS = {
         <div class="sub">${who}</div></div>${fel(allDone ? 'sticker' : saltRun ? 'salt' : 'snowball')}</div>`;
     return head + `${mapToggle()}
       <div class="card sn-sums">${bars}</div>
-      ${mine.length ? `<div class="chips">${chip('mine', `Left for me (${sites.filter(left).length})`)}${chip('all', `All sites (${sites.length})`)}</div>` : ''}
-      ${groups || '<div class="card good ctr">Nothing left for you. Every site has your step done.</div>'}
+      <div class="chips sm">${mine.length ? chip('mine', `Left for me (${sites.filter(left).length})`) : ''}${chip('all', `All (${sites.length})`)}${chip('ready', `Ready to salt (${sites.filter(ready).length})`)}${chip('done', `Done (${done})`)}</div>
+      ${groups || `<div class="card good ctr">${showing === 'mine' ? 'Nothing left for you. Every site has your step done.' : 'Nothing here.'}</div>`}
       <p class="muted ctr">Tap a site name to see which trucks were there.${L.synced_at ? `<br>Trucks checked at ${time(L.synced_at)}.` : ''}</p>
       ${SP()}` + tabs('snow');
   },

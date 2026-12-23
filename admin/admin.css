@@ -113,3 +113,10 @@ label.ck input{margin:0;width:16px;height:16px;accent-color:var(--ok)}
   .sec{padding:14px;border-radius:16px}
   .otab{padding:8px 10px}
 }
+
+/* shop code, and one person's day under the Week table */
+.shopcode{font-size:40px;font-weight:800;letter-spacing:.18em;margin:4px 0 8px;font-variant-numeric:tabular-nums}
+.daycell{cursor:pointer}.daycell:hover,.daycell:focus-visible{background:#eef6f1;outline:none}
+.sec.day{box-shadow:inset 0 0 0 2px #b9d8c6;margin:12px 0}
+.sec.day .edit{border-top-color:#d5e2da}
+.dev.dim .info{color:var(--mute)}

@@ -4,23 +4,26 @@
 const TZ = 'America/Toronto';
 const db = supabase.createClient(JWG.url, JWG.key, { auth: { persistSession: false, autoRefreshToken: false } });
 
-// The phone's identity: made once, kept forever (until Barb resets the phone).
-if (!localStorage.getItem('jwgcrew.device')) localStorage.setItem('jwgcrew.device', crypto.randomUUID());
+// The phone's identity: made once, kept forever (until the office resets the phone).
+// A phone too old to make one gets a plain "too old" screen instead of a blank page.
+const OLD_PHONE = !(window.crypto && crypto.randomUUID);
+if (!OLD_PHONE && !localStorage.getItem('jwgcrew.device')) localStorage.setItem('jwgcrew.device', crypto.randomUUID());
 const DEVICE = localStorage.getItem('jwgcrew.device');
 
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const STANDALONE = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
 const ui = {
-  view: 'loading', // install, loading, names, confirm, pending, revoked, home, truck, location, away, clockout, reason, done, hours, snow, timeoff, timeoff-new
+  view: 'loading', // old, install, loading, code, names, confirm, tablet, tconfirm, pending, revoked, home, truck, finding, location, away, clockout, break-ask, reason, done, hours, snow, timeoff, timeoff-new
   me: null, names: [], pick: null,
+  code: '', setupTrucks: [], tpick: null, // setup: the shop code, and (for a truck tablet) the truck picked
   busy: '', err: '',
   punch: null,     // {kind, id, pos, dist, shiftIn, truck} for the tap in progress
   reasonFor: null, // {punch, kind} waiting for a note
   reason: '', other: '',
   week: null, weekStart: null, done: null, locCode: 0,
   truckFor: 'in', truckPick: null,  // truck screen: 'in' = clock in, 'switch' = switch mid-shift
-  snow: null, snowShow: 'all', snowOpen: null, snowMap: false, live: null, // snow list: {loading} | {none} | the tc_snow_list result
+  snow: null, snowShow: null, snowOpen: null, snowMap: false, live: null, // snow list: {loading} | {none} | the tc_snow_list result
   to: null,        // time off form {start, end, endSet, kind, note}
 };
 
@@ -48,11 +51,21 @@ const dayRange = (a, b) => a === b ? `${dayName(a)} ${monthDay(a)}` : `${dayName
 const mins = (a, b = Date.now()) => Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000));
 
 // ---------- talking to the database ----------
+// Never hangs: a weak signal gives up after 12 seconds with a plain message. Only messages we wrote reach the screen.
+const NO_SIGNAL = 'No connection. Nothing was saved. Try again when you have signal.';
 async function rpc(fn, args) {
-  const { data, error } = await db.rpc(fn, args);
-  if (error) throw new Error(/fetch|network|load failed/i.test(error.message) ? 'No connection. Try again when you have signal.' : error.message);
-  return data;
+  const res = await Promise.race([db.rpc(fn, args), new Promise(ok => setTimeout(() => ok({ error: { message: 'fetch timed out' } }), 12000))]);
+  const { data, error } = res;
+  if (!error) return data;
+  if (/fetch|network|load failed|timed out/i.test(error.message)) throw new Error(NO_SIGNAL);
+  if (/schema cache|function |JWT|violates|syntax|permission|column|relation/i.test(error.message)) throw new Error('Something went wrong. Try again, or call the office.');
+  throw new Error(error.message);
 }
+
+// A truck tablet: set up as a truck, not a person. It only ever sees the snow list and map.
+const tablet = () => !!(ui.me && ui.me.truck);
+// Night colours from 5 pm to 7 am, so the screen doesn't glare in a dark cab.
+const isNight = () => { const h = Number(fHm.format(new Date()).slice(0, 2)); return h >= 17 || h < 7; };
 
 function phoneLabel() {
   const u = navigator.userAgent;
@@ -75,27 +88,45 @@ async function loadMe() {
   }
   if (n !== meSeq) return;
   ui.me = me;
-  const s = ui.me.status;
-  if (s === 'none') return showNames();
+  const s = ui.me.status, setup = ['loading', 'code', 'names', 'confirm', 'tablet', 'tconfirm', 'pending', 'revoked'];
+  if (s === 'none') { if (!setup.slice(1, 6).includes(ui.view)) showCode(); return; }
   if (s === 'pending') { ui.view = 'pending'; pollTimer = setTimeout(loadMe, 10000); }
   if (s === 'revoked') ui.view = 'revoked';
-  if (s === 'active' && ['loading', 'names', 'confirm', 'pending', 'revoked'].includes(ui.view)) ui.view = 'home';
   ui.err = '';
+  if (s === 'active' && tablet()) {
+    if (ui.view !== 'snow') { ui.view = 'snow'; ui.snow = { loading: true }; loadSnow(); showMap(true); return; }
+  } else if (s === 'active' && setup.includes(ui.view)) ui.view = 'home';
   render();
 }
 
-async function showNames() {
+// Setup starts with the code posted at the shop. Names are only shown to someone who has it.
+const CODE_ERR = { wrong: "That's not the shop code. It's posted at the shop.", locked: 'Too many wrong tries. Wait 10 minutes, then try again.' };
+function showCode() {
   clearTimeout(pollTimer);
-  ui.view = 'names'; ui.pick = null; ui.err = ''; render();
-  try { ui.names = await rpc('tc_names', {}); } catch (e) { ui.err = e.message; }
-  render();
+  ui.view = 'code'; ui.pick = null; ui.tpick = null; ui.err = ''; render();
 }
 
-async function requestPhone() {
+async function sendCode() {
+  ui.err = ''; ui.busy = 'Checking…'; render();
+  try {
+    const r = await rpc('tc_names', { p_code: ui.code });
+    if (r.status === 'ok') { ui.names = r.names; ui.setupTrucks = r.trucks; ui.view = 'names'; }
+    else ui.err = CODE_ERR[r.status];
+  } catch (e) { ui.err = e.message; }
+  ui.busy = ''; render();
+}
+
+// kind 'phone' = this is a person's phone; 'truck' = this is a truck's tablet (always waits for the office).
+async function requestSetup(kind) {
   ui.busy = 'Setting up…'; render();
   try {
-    await rpc('tc_request_device', { p_device_key: DEVICE, p_crew_id: ui.pick.id, p_label: phoneLabel() });
+    const r = kind === 'truck'
+      ? await rpc('tc_request_truck', { p_device_key: DEVICE, p_truck: ui.tpick.id, p_label: phoneLabel(), p_code: ui.code })
+      : await rpc('tc_request_device', { p_device_key: DEVICE, p_crew_id: ui.pick.id, p_label: phoneLabel(), p_code: ui.code });
     ui.busy = '';
+    if (CODE_ERR[r.status]) { ui.err = CODE_ERR[r.status]; ui.view = 'code'; render(); return; }
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // ask the phone not to wipe this setup
+    ui.view = 'loading';
     await loadMe();
   } catch (e) { ui.busy = ''; ui.err = e.message; render(); }
 }
@@ -104,9 +135,11 @@ async function requestPhone() {
 function locate() {
   return new Promise((ok, no) => {
     if (!navigator.geolocation) return no({ code: 2 });
-    navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 15000, maximumAge: 20000 });
   });
 }
+// Start the GPS early (on the screen before the punch), so the punch itself doesn't wait.
+const warmGps = () => { if (navigator.geolocation) navigator.geolocation.getCurrentPosition(() => {}, () => {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }); };
 
 function metresFromShop(c) {
   const { lat, lng } = ui.me.shop, R = 6371000, r = x => x * Math.PI / 180;
@@ -126,6 +159,7 @@ function showTrucks(kind) {
   const pre = kind === 'in' ? ui.me.last_truck : (ui.me.shift.truck ? ui.me.shift.truck.id : 'none');
   ui.truckPick = ids.includes(pre) ? pre : null;
   ui.view = 'truck'; render();
+  if (kind === 'in') warmGps();
 }
 
 async function setTruck() {
@@ -141,13 +175,14 @@ async function setTruck() {
 async function startPunch(kind) {
   ui.err = '';
   ui.punch = { kind, id: ui.punch && ui.punch.kind === kind ? ui.punch.id : crypto.randomUUID(), shiftIn: ui.me.shift && ui.me.shift.clock_in, truck: kind === 'clock_in' ? ui.truckPick : null };
-  ui.busy = 'Finding where you are…'; render();
+  const from = ui.view;
+  ui.view = 'finding'; render();
   try {
     ui.punch.pos = await locate();
   } catch (e) {
-    ui.busy = ''; ui.locCode = e.code; ui.view = 'location'; render(); return;
+    ui.locCode = e.code; ui.view = 'location'; render(); return;
   }
-  ui.busy = '';
+  ui.view = from;
   const c = ui.punch.pos.coords, d = metresFromShop(c);
   // Same test the database uses for the outside_shop flag; here it only decides which screen to show.
   ui.punch.dist = (kind === 'clock_in' || kind === 'clock_out') && d > ui.me.shop.radius_m + Math.min(c.accuracy, 50) ? d : 0;
@@ -194,8 +229,8 @@ async function afterPunch(kind, punch) {
   try {
     const wk = await rpc('tc_my_week', { p_device_key: DEVICE, p_week_start: sunday(ymd(shiftIn)) });
     const day = wk.days.find(x => new Date(x.start).getTime() === new Date(shiftIn).getTime());
-    ui.done.hours = day.hours;
-  } catch (e) { ui.err = e.message; }
+    if (day) ui.done.hours = day.hours;
+  } catch (e) { /* the clock-out is saved; the hours show on My hours */ }
   render();
 }
 
@@ -225,7 +260,8 @@ function showSnow() {
 
 async function loadSnow() {
   try {
-    ui.snow = (await rpc('tc_snow_list', { p_device_key: DEVICE })) || { none: true };
+    ui.snow = (await rpc(tablet() ? 'tc_truck_snow' : 'tc_snow_list', { p_device_key: DEVICE })) || { none: true };
+    if (!ui.snowShow) ui.snowShow = ui.snow.my_steps && ui.snow.my_steps.length ? 'mine' : 'all'; // with a truck, start on what's left for you
     ui.err = '';
   } catch (e) { ui.err = e.message; }
   if (ui.view === 'snow') render();
@@ -234,7 +270,7 @@ async function loadSnow() {
 // Tick or untick one step at a site. The server only lets you tick the step your truck does.
 async function markStep(id, step, on) {
   ui.err = ''; ui.busy = 'Saving…'; render();
-  try { ui.snow = await rpc('tc_snow_mark', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); } catch (e) { ui.err = e.message; }
+  try { ui.snow = await rpc(tablet() ? 'tc_truck_mark' : 'tc_snow_mark', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); } catch (e) { ui.err = e.message; }
   ui.busy = ''; render();
 }
 
@@ -248,7 +284,7 @@ const MAPLIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl
 const C = { need: '#ea580c', done: '#1f8a4c', todo: '#9aa6a0', truck: '#1f2f3c', me: '#2563eb' };
 const DONE_WORD = { plow: 'Plowed', walk: 'Walks done', salt: 'Salted' };
 const YARD_PT = [44.40399, -79.69155], YARD_M = 250, STALE_MIN = 120, GONE_H = 12;
-const geo = { map: null, el: null, ready: false, fitted: false, loading: null, got: 0, sel: null, undo: null };
+const geo = { map: null, el: null, ready: false, fitted: false, loading: null, got: 0, sel: null, undo: null, night: false, lock: null };
 const metres = (a, b) => {
   const r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
   const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
@@ -264,6 +300,13 @@ function loadMapLib() {
   return geo.loading;
 }
 
+async function keepAwake() {
+  const want = ui.view === 'snow' && ui.snowMap && document.visibilityState === 'visible';
+  if (!navigator.wakeLock || !!geo.lock === want) return;
+  if (!want) { geo.lock.release().catch(() => {}); geo.lock = null; return; }
+  try { geo.lock = await navigator.wakeLock.request('screen'); geo.lock.addEventListener('release', () => { geo.lock = null; }); } catch (e) { geo.lock = null; }
+}
+
 async function showMap(on) {
   ui.snowMap = on; ui.err = ''; geo.sel = null; render();
   if (!on) return;
@@ -271,7 +314,7 @@ async function showMap(on) {
 }
 
 async function loadLive() {
-  try { ui.live = await rpc('tc_live_map', { p_device_key: DEVICE }); geo.got = Date.now(); } catch (e) { ui.err = e.message; }
+  try { ui.live = await rpc(tablet() ? 'tc_truck_map' : 'tc_live_map', { p_device_key: DEVICE }); geo.got = Date.now(); } catch (e) { ui.err = e.message; }
   if (ui.view === 'snow' && ui.snowMap) render();
 }
 
@@ -321,39 +364,44 @@ async function arrowImage() {
 }
 
 async function buildLayers() {
-  const m = geo.map, bold = ['Noto Sans Bold'], d = geojson(mapData());
-  m.addImage('arrow', await arrowImage(), { pixelRatio: 2 });
+  // At night the map is OpenFreeMap's dark style (it only carries the regular font), with light labels on dark halos.
+  const N = geo.night, m = geo.map, bold = [N ? 'Noto Sans Regular' : 'Noto Sans Bold'], d = geojson(mapData());
+  const halo = N ? '#0f1512' : '#fff', ring = N ? '#0f1512' : '#fff';
+  const arrow = await arrowImage();
+  if (geo.ready || m !== geo.map || m.getSource('sites')) return; // built already, or the map was swapped while the arrow loaded
+  if (!m.hasImage('jwg-arrow')) m.addImage('jwg-arrow', arrow, { pixelRatio: 2 });
   m.addSource('sites', { type: 'geojson', data: d.sites });
   m.addSource('trucks', { type: 'geojson', data: d.trucks });
+  const big = innerWidth >= 700; // truck tablets: bigger labels
   const z = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 15, b];
   m.addLayer({ id: 'site-sel', type: 'circle', source: 'sites', filter: ['==', ['get', 'id'], ''],
     paint: { 'circle-radius': z(18, 26), 'circle-color': C.need, 'circle-opacity': .25 } });
   m.addLayer({ id: 'site', type: 'circle', source: 'sites', paint: {
     'circle-radius': z(['match', ['get', 'state'], 'need', 8, 5], ['match', ['get', 'state'], 'need', 14, 8]),
     'circle-color': ['match', ['get', 'state'], 'need', C.need, 'done', C.done, C.todo],
-    'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
+    'circle-stroke-color': ring, 'circle-stroke-width': 2.5 } });
   // Sites go by the names the crew knows them by (the codes are only the list's index). Sites that need you: always,
   // when it fits; the rest once you zoom in.
   m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites',
     filter: ['any', ['==', ['get', 'state'], 'need'], ['>=', ['zoom'], 13.5]],
-    layout: { 'text-field': ['get', 'name'], 'text-font': bold, 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-max-width': 10, 'text-optional': true },
-    paint: { 'text-color': ['match', ['get', 'state'], 'need', '#7a2e05', 'done', '#14532d', '#3d4a43'], 'text-halo-color': '#fff', 'text-halo-width': 2 } });
+    layout: { 'text-field': ['get', 'name'], 'text-font': bold, 'text-size': big ? 20 : 15, 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-max-width': 10, 'text-optional': true },
+    paint: { 'text-color': N ? ['match', ['get', 'state'], 'need', '#ffb784', 'done', '#8fe0ae', '#b9c6be'] : ['match', ['get', 'state'], 'need', '#7a2e05', 'done', '#14532d', '#3d4a43'], 'text-halo-color': halo, 'text-halo-width': 2 } });
   m.addLayer({ id: 'truck-me-ring', type: 'circle', source: 'trucks', filter: ['==', ['get', 'me'], true],
     paint: { 'circle-radius': 24, 'circle-color': C.me, 'circle-opacity': .18 } });
   m.addLayer({ id: 'truck', type: 'circle', source: 'trucks', paint: {
     'circle-radius': ['case', ['==', ['get', 'me'], true], 14, ['==', ['get', 'yard'], true], 15, 11],
-    'circle-color': ['case', ['==', ['get', 'me'], true], C.me, ['==', ['get', 'yard'], true], '#123d2a', C.truck],
+    'circle-color': ['case', ['==', ['get', 'me'], true], C.me, ['==', ['get', 'yard'], true], N ? '#2f6b4a' : '#123d2a', N ? '#5b6f80' : C.truck],
     'circle-opacity': ['case', ['==', ['get', 'stale'], true], .4, 1],
-    'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+    'circle-stroke-color': N ? '#e8ece9' : '#fff', 'circle-stroke-width': 3 } });
   m.addLayer({ id: 'truck-arrow', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'driving'], true],
-    layout: { 'icon-image': 'arrow', 'icon-size': 1, 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true } });
+    layout: { 'icon-image': 'jwg-arrow', 'icon-size': 1, 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true } });
   m.addLayer({ id: 'yard-count', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'yard'], true],
-    layout: { 'text-field': ['get', 'count'], 'text-font': bold, 'text-size': 14, 'text-allow-overlap': true },
+    layout: { 'text-field': ['get', 'count'], 'text-font': bold, 'text-size': big ? 18 : 15, 'text-allow-overlap': true },
     paint: { 'text-color': '#fff' } });
   m.addLayer({ id: 'truck-label', type: 'symbol', source: 'trucks',
-    layout: { 'text-field': ['get', 'label'], 'text-font': bold, 'text-size': ['case', ['==', ['get', 'me'], true], 16, 14],
+    layout: { 'text-field': ['get', 'label'], 'text-font': bold, 'text-size': ['case', ['==', ['get', 'me'], true], big ? 24 : 17, big ? 20 : 15],
       'text-anchor': 'left', 'text-offset': [1.4, 0], 'text-optional': true },
-    paint: { 'text-color': ['case', ['==', ['get', 'me'], true], C.me, '#111'], 'text-halo-color': '#fff', 'text-halo-width': 2.5,
+    paint: { 'text-color': ['case', ['==', ['get', 'me'], true], N ? '#8ab4ff' : C.me, N ? '#e8ece9' : '#111'], 'text-halo-color': halo, 'text-halo-width': 2.5,
       'text-opacity': ['case', ['==', ['get', 'stale'], true], .6, 1] } });
   // Fat-finger taps: anything within 24 px counts.
   m.on('click', e => {
@@ -371,10 +419,13 @@ async function buildLayers() {
 function placeMap() {
   const slot = document.getElementById('map-slot');
   if (!slot || !window.maplibregl || !ui.live) return;
+  // Day turned to night (or back): start the map again in the other colours.
+  if (geo.map && geo.night !== isNight()) { geo.map.remove(); geo.map = null; geo.el = null; geo.ready = false; geo.fitted = false; }
   if (!geo.el) {
+    geo.night = isNight();
     geo.el = document.createElement('div'); geo.el.className = 'map';
     slot.appendChild(geo.el);
-    geo.map = new maplibregl.Map({ container: geo.el, style: 'https://tiles.openfreemap.org/styles/positron', center: [YARD_PT[1], YARD_PT[0]], zoom: 11, attributionControl: { compact: true } });
+    geo.map = new maplibregl.Map({ container: geo.el, style: `https://tiles.openfreemap.org/styles/${geo.night ? 'dark' : 'positron'}`, center: [YARD_PT[1], YARD_PT[0]], zoom: 11, attributionControl: { compact: true } });
     geo.map.dragRotate.disable(); geo.map.touchZoomRotate.disableRotation(); geo.map.keyboard.disableRotation();
     geo.map.once('load', async () => {
       geo.el.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show'); // credits behind the (i)
@@ -495,8 +546,8 @@ addEventListener('appinstalled', () => { installAsk = null; localStorage.setItem
 const installCard = () => {
   if (IOS || STANDALONE || localStorage.getItem('jwgcrew.installed')) return '';
   return `<div class="card"><h3>Put JWG Crew on your Home Screen</h3>${installAsk
-    ? `<p class="muted" style="margin:0 0 10px">One tap, then it opens like an app.</p>${btn('install', 'Add to Home Screen', 'sm')}`
-    : demo('android')}</div>`;
+    ? `<p class="muted" style="margin:0 0 12px">One tap, then it opens like an app.</p>${btn('install', 'Add to Home Screen', 'sm')}`
+    : '<p class="muted">In Chrome, tap the three dots at the top right, then <b>Add to Home screen</b>.</p>'}</div>`;
 };
 const urlBase64ToUint8Array = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
@@ -550,8 +601,13 @@ const ICON = {
   sun: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>',
 };
 const tab = (on, id, icon, label) => `<button class="tab ${on === id ? 'on' : ''}" data-act="tab-${id}">${icon}${label}</button>`;
-const tabs = on => `<nav class="tabs" aria-label="App sections">${tab(on, 'clock', ICON.clock, 'Clock')}${tab(on, 'snow', ICON.snow, 'Snow sites')}${
+// The Snow sites tab shows in snow season (November to April), or any time a snow or salt run is on.
+const snowSeason = () => { const m = Number(ymd(Date.now()).slice(5, 7)); return m >= 11 || m <= 4 || !!(ui.me.callout && ui.me.callout.kind !== 'other'); };
+const tabsBar = on => `<nav class="tabs" aria-label="App sections">${tab(on, 'clock', ICON.clock, 'Clock')}${snowSeason() ? tab(on, 'snow', ICON.snow, 'Snow sites') : ''}${
   tab(on, 'hours', ICON.cal, 'My hours')}${tab(on, 'timeoff', ICON.sun, 'Time off')}</nav>`;
+// The foot is pinned to the bottom of every screen: the main button (lowest), then the tabs. A truck tablet has no tabs.
+const foot = (actions, on) => `<div class="foot">${actions}${on && !tablet() ? tabsBar(on) : ''}</div>`;
+const tabs = on => foot('', on);
 const shiftText = t => t ? (t.end ? `${hm(t.start)} – ${hm(t.end)}` : hm(t.start)) : 'Not on the schedule';
 const KIND = { clock_in: 'Clocked in', clock_out: 'Clocked out', break_start: 'Break started', break_end: 'Break ended' };
 const punchText = p => p.kind === 'truck'
@@ -562,88 +618,104 @@ const calloutCard = () => {
   const c = ui.me.callout;
   return c ? `<div class="card good"><h3>${CALLOUT[c.kind]} · come in for ${dayTime(c.starts_at)}</h3>${c.note ? `<p>${esc(c.note)}</p>` : ''}</div>` : '';
 };
-// One-time "Get reminders" card. Gone once it's on; if the phone said no, one line on how to turn it on.
+// "Get reminders" card. Gone once it's on; if the phone said no, one line on how to turn it on.
 const pushCard = () => {
   if (!PUSH) return '';
   const p = Notification.permission;
-  if (p === 'denied') return `<p class="muted">Reminders are off on this phone. To turn them on: ${IOS
-    ? '<b>Settings</b>, <b>Notifications</b>, <b>JWG Crew</b>, then <b>Allow Notifications</b>.'
-    : `in Chrome tap <b>⋮</b>, <b>Settings</b>, <b>Site settings</b>, <b>Notifications</b>, and allow <b>${esc(location.host)}</b>.`}</p>`;
+  if (p === 'denied') return `<p class="muted">Reminders are off on this phone. To turn them on, open your phone's <b>Settings</b>, then ${IOS
+    ? '<b>Notifications</b>, <b>JWG Crew</b>, <b>Allow Notifications</b>.'
+    : '<b>Apps</b>, <b>JWG Crew</b> (or Chrome), <b>Notifications</b>.'}</p>`;
   if (p === 'granted' && localStorage.getItem('jwgcrew.push') === 'on') return '';
-  return `<div class="card"><h3>Get reminders on this phone</h3><p class="muted" style="margin:0 0 10px">Like "Still on the clock?", call-outs, and Barb's answer on time off.</p>${btn('push', 'Turn on reminders', 'sm')}</div>`;
+  return `<div class="card"><h3>Get reminders on this phone</h3><p class="muted" style="margin:0 0 12px">Like "Still on the clock?", call-outs, and Barb's answer on time off.</p>${btn('push', 'Turn on reminders', 'sm')}</div>`;
 };
+// What the app keeps, in plain words. Shown before a phone is set up.
+const KEEPS = `<div class="card"><h3>What this app keeps</h3><ul class="keeps">
+  <li>The time of each clock-in, clock-out and break.</li>
+  <li>Where this phone was <b>at the second you tap</b>, to show the punch was at the shop. Never in between, never after you clock out.</li>
+  <li>Which truck you picked. Company trucks have their own GPS.</li></ul>
+  <p class="muted">The office sees it, for payroll. It is kept with the payroll records, on a secure service in the United States.</p></div>`;
+const who = () => tablet() ? esc(ui.me.truck.name) : esc(ui.me.crew.name);
 
 const SCREENS = {
-  loading: () => `<div class="sp"></div>${ui.err ? '' : '<p class="muted ctr">Loading…</p>'}${SP()}${ui.err ? btn('reload', 'Try again') : ''}`,
+  old: () => hero('yard-gate', 'orange', 'Sorry', 'This phone is too old', 'The time clock needs a newer phone or a software update.') + `
+    <p class="muted">See Barb. She can enter your hours, or you can use a truck tablet.</p>${SP()}${foot('')}`,
+
+  loading: () => `<div class="wait">${ui.err ? '' : '<div class="spin"></div><h2>Loading…</h2>'}</div>${SP()}${foot(ui.err ? btn('reload', 'Try again') : '')}`,
 
   install: () => hero('envelope-wave', 'green', 'One time only', 'Put JWG Crew on your Home Screen', 'On iPhone the time clock runs from your Home Screen, like an app.') + `
     <div class="card">${demo('ios')}</div>
     <p class="muted">Set the phone up from the Home Screen app, not here. Safari and the Home Screen app don't share what they know.</p>
     ${SP()}`,
 
-  names: () => hero('shop', 'green', 'Welcome', 'Who are you?', 'Set up this phone once. After that you just open the app. No password to forget.') + `
+  code: () => hero('shop', 'green', 'Welcome', 'Type the shop code', 'It is posted at the shop. You only do this once.') + `
+    <input class="code" id="code" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="Shop code" value="${esc(ui.code)}">
+    ${SP()}${foot(btn('code-send', 'Next', '', ui.code.replace(/\D/g, '').length !== 6))}`,
+
+  names: () => hero('shop', 'green', 'Welcome', 'Who are you?', 'Tap your own name.') + `
     <div class="names">${ui.names.map((n, i) => `<button class="who" data-act="pick" data-i="${i}"><span class="av">${esc(n.name[0])}</span><b>${esc(n.name)}</b></button>`).join('')}</div>
-    ${SP()}${ui.err ? btn('names', 'Try again') : ''}`,
+    <p class="muted ctr">Setting up a tablet that stays in a truck?</p>
+    ${btn('tablet', 'Set up a truck tablet', 'ghost sm')}
+    ${SP()}`,
 
   confirm: () => hero('shop', 'green', 'Welcome', `Hi ${esc(ui.pick.name.split(' ')[0])}!`, 'Set up this phone once. After that you just open the app. No password to forget.') + `
     <div class="card">${row('This phone belongs to', esc(ui.pick.name))}</div>
     <p class="muted">From now on this phone clocks in as you, and only you. Only tap yes if this is your name.</p>
-    ${SP()}
-    ${btn('names', 'Pick a different name', 'ghost sm')}
-    ${btn('request', "Yes, that's me")}`,
+    ${KEEPS}
+    ${SP()}${foot(btn('names', 'Pick a different name', 'ghost sm') + btn('request', "Yes, that's me"))}`,
 
-  pending: () => hero('computer', 'slate', `Hi ${esc(first())}`, 'Waiting for Barb to OK this phone', 'You already have a phone set up, so Barb OKs a new one. This page checks every 10 seconds.') + `
-    <div class="card">${row('This phone belongs to', esc(ui.me.crew.name))}${row('Status', '<span class="pill p-org">Waiting for Barb</span>')}</div>
-    <p class="muted">Once Barb OKs it, this phone is yours. No password to forget. You can close the app and come back later.</p>
-    ${SP()}
-    <button class="link" data-act="names">Not you? Pick your name again</button>`,
+  tablet: () => hero('jwg-truck', 'slate', 'Truck tablet', 'Which truck is this tablet in?', 'The tablet shows that truck its snow sites. It cannot clock anyone in.') + `
+    <div class="names">${ui.setupTrucks.map((t, i) => `<button class="who" data-act="tpick" data-i="${i}"><b>${esc(t.name)}</b><span class="sp"></span><span class="muted">${JOB[t.does]}</span></button>`).join('')}</div>
+    ${SP()}${foot(btn('names', 'Back', 'ghost sm'))}`,
 
-  revoked: () => hero('yard-gate', 'orange', 'Hold on', 'This phone is turned off', 'Barb turned off clocking in from this phone.') + `
-    <p class="muted">If that's a mistake, set it up again and ask Barb to OK it.</p>
-    ${SP()}
-    ${btn('names', 'Set up this phone again')}`,
+  tconfirm: () => hero('jwg-truck', 'slate', 'Truck tablet', esc(ui.tpick.name), `This tablet will tick ${JOB[ui.tpick.does].toLowerCase()} for this truck.`) + `
+    <p class="muted">The office OKs the tablet before it works.</p>
+    ${SP()}${foot(btn('tablet', 'Pick a different truck', 'ghost sm') + btn('request-truck', 'Yes, set it up'))}`,
+
+  pending: () => hero('computer', 'slate', tablet() ? 'Truck tablet' : `Hi ${esc(first())}`, tablet() ? 'Waiting for the office to OK this tablet' : 'Waiting for the office to OK this phone',
+      (tablet() ? '' : 'You already have a phone set up, so the office OKs a new one. ') + 'This page checks every 10 seconds.') + `
+    <div class="card">${row(tablet() ? 'This tablet is for' : 'This phone belongs to', who())}${row('Status', '<span class="pill p-org">Waiting</span>')}</div>
+    <p class="muted">You can close the app and come back later.${tablet() ? '' : ' If you need to clock in right now, call the office and they will enter it.'}</p>
+    ${SP()}${foot(btn('names', tablet() ? 'Wrong truck? Start again' : 'Not you? Start again', 'ghost sm'))}`,
+
+  revoked: () => hero('yard-gate', 'orange', 'Hold on', tablet() ? 'This tablet is turned off' : 'This phone is turned off', 'The office turned it off.') + `
+    <p class="muted">If that's a mistake, set it up again and ask the office to OK it.</p>
+    ${SP()}${foot(btn('names', 'Set it up again'))}`,
 
   home: () => {
     const me = ui.me, now = Date.now(), note = missingNote();
-    const noteCard = note ? `<div class="card warn"><h3>Barb needs a quick note</h3><p class="muted" style="margin:0 0 10px">About your ${note.kind === 'clock_in' ? 'clock-in' : 'clock-out'} at ${dayTime(note.at)}, away from the shop.</p>${btn('note', 'Add a note', 'org sm')}</div>` : '';
+    const noteCard = note ? `<div class="card warn"><h3>Barb needs a quick note</h3><p style="margin:0 0 12px">About your ${note.kind === 'clock_in' ? 'clock-in' : 'clock-out'} at ${dayTime(note.at)}, away from the shop.</p>${btn('note', 'Add a note', 'org sm')}</div>` : '';
     const punches = me.punches.length ? `<div class="card"><h3>Your punches</h3>${me.punches.map(p => `<div class="row"><span>${punchText(p)}</span>${
-      p.status === 'pending' ? '<span class="pill p-org">Barb checks</span>' : p.status === 'rejected' ? '<span class="pill p-bad">Not counted</span>' : '<span class="pill p-ok">OK</span>'}</div>`).join('')}</div>` : '';
+      p.status === 'pending' ? '<span class="pill p-g">Saved. Barb confirms</span>' : p.status === 'rejected' ? '<span class="pill p-bad">Not counted</span>' : '<span class="pill p-ok">OK</span>'}</div>`).join('')}</div>` : '';
 
     if (me.state === 'on') {
       const since = new Date(me.shift.clock_in);
       return timerHero('wheel', 'green', `On the clock since ${dayTime(since)}`, now - since - me.shift.break_min * 60000, 'Lunch is paid') + noteCard + `
-        <div class="card">${row("Today's shift", shiftText(me.today))}
-          <div class="row"><span>Truck</span><span class="rt"><b>${esc(truckName())}</b><button class="link in" data-act="switch-truck">Switch truck</button></span></div>
-          ${row('This week so far', hrs(me.week_hours))}
+        <div class="card">${row("Today's shift", shiftText(me.today))}${row('Truck', esc(truckName()))}${row('This week so far', hrs(me.week_hours))}
           ${me.shift.truck_back ? `<p class="muted">Truck back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
-        ${installCard()}${pushCard()}${punches}${SP()}
-        <button class="link" data-act="break_start">Unpaid break (slow day only)</button>
-        ${btn('clock_out', 'Clock out', 'red')}` + tabs('clock');
+        ${btn('switch-truck', 'Switch truck', 'ghost sm')}
+        ${punches}${pushCard()}
+        ${btn('break-ask', 'Unpaid break (slow day only)', 'ghost sm')}
+        ${SP()}${foot(btn('clock_out', 'Clock out', 'red'), 'clock')}`;
     }
     if (me.state === 'break') {
       const b = new Date(me.punches.find(p => p.kind === 'break_start').at);
-      return timerHero('gauge', 'orange', 'Unpaid break', now - b, `Since ${time(b)}`) + noteCard + `
-        <div class="card"><p>Lunch is paid, so most days you never tap this. It's only for a slow day when Barb says to take an unpaid break.</p></div>
-        ${SP()}
-        ${btn('break_end', 'End break, back to work')}
-        ${btn('clock_out', 'Clock out', 'red')}` + tabs('clock');
+      return timerHero('gauge', 'orange', 'Unpaid break', now - b, `Since ${time(b)}. This time is not paid.`) + noteCard + `
+        <div class="card"><p>Lunch is paid, so most days you never use this. It's only for a slow day when the office says to take an unpaid break.</p></div>
+        ${btn('clock_out', 'Clock out', 'red sm')}
+        ${SP()}${foot(btn('break_end', 'End break, back to work'), 'clock')}`;
     }
     const t = me.today, opens = t && new Date(t.opens_at);
     if (t && now < opens && !me.callout) { // a call-out opens the clock, so no early stop then
       const [h, m] = t.start.split(':').map(Number), [oh, om] = fHm.format(opens).split(':').map(Number);
       const early = ((h * 60 + m) - (oh * 60 + om) + 1440) % 1440; // a midnight start opens the evening before
-      return hero('gauge', 'slate', `${greet()}, ${esc(first())}`, `Opens at ${time(opens)}`, `Your shift starts at ${hm(t.start)}.`) + noteCard + `
+      return hero('gauge', 'slate', `${greet()}, ${esc(first())}`, `Opens at ${time(opens)}`, `Your shift starts at ${hm(t.start)}. You can clock in ${early} minutes before.`) + noteCard + `
         <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
-        ${installCard()}${pushCard()}${SP()}
-        ${btn('', `Opens at ${time(opens)}`, 'off', true)}
-        <p class="muted ctr">You can clock in ${early} minutes before your start.</p>` + tabs('clock');
+        ${installCard()}${pushCard()}${SP()}${foot(btn('', `Opens at ${time(opens)}`, 'off', true), 'clock')}`;
     }
     const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'shop';
-    return hero(look, 'green', `${greet()}, ${esc(first())}`, 'Ready when you are', t || c ? '' : "You're not on the schedule today. You can still clock in.") + noteCard + calloutCard() + `
+    return hero(look, 'green', `${greet()}, ${esc(first())}`, 'Ready when you are', t || c ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in.") + noteCard + calloutCard() + `
       <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
-      ${installCard()}${pushCard()}${punches}${SP()}
-      ${btn('clock_in', 'Clock in')}
-      <p class="muted ctr">Clock-in only counts at the shop.</p>` + tabs('clock');
+      ${punches}${installCard()}${pushCard()}${SP()}${foot(btn('clock_in', 'Clock in'), 'clock')}`;
   },
 
   truck: () => {
@@ -651,12 +723,13 @@ const SCREENS = {
     return hero('jwg-truck', 'green', sw ? 'Switch truck' : 'Clock in', sw ? 'Which truck now?' : 'Which truck today?',
       sw ? `Now: ${esc(truckName())}` : "Pick the truck you're in.") + `
       <div class="names">${truckList().map(t => `<button class="who ${ui.truckPick === t.id ? 'on' : ''}" data-act="truck-pick" data-id="${esc(t.id)}"><b>${esc(t.name)}</b>${
-        ui.truckPick === t.id ? '<span class="sp"></span><span class="tick">✓</span>' : ''}</button>`).join('')}</div>
-      ${SP()}
-      <div class="dock">${btn('home', 'Cancel', 'ghost sm')}${sw
+        ui.truckPick === t.id ? '<span class="sp"></span><span class="tick">Picked</span>' : ''}</button>`).join('')}</div>
+      ${SP()}${foot(btn('home', 'Cancel', 'ghost sm') + (sw
         ? btn('truck-switch', 'Switch truck', '', !ui.truckPick || ui.truckPick === (ui.me.shift.truck ? ui.me.shift.truck.id : 'none'))
-        : btn('truck-go', 'Clock in', '', !ui.truckPick)}</div>`;
+        : btn('truck-go', 'Clock in', '', !ui.truckPick)))}`;
   },
+
+  finding: () => `<div class="wait"><div class="spin"></div><h2>Finding you…</h2><p class="muted">This can take a few seconds. Keep the phone out in the open.</p></div>`,
 
   location: () => {
     const denied = ui.locCode === 1;
@@ -667,22 +740,18 @@ const SCREENS = {
            <li>In that list, tap <b>Safari Websites</b> and pick <b>While Using the App</b>.</li>
            <li>Come back here and tap <b>Try again</b>. If it asks, tap <b>Allow</b>.</li></ol>`
         : `<ol class="steps"><li>Swipe down from the top of the screen and turn <b>Location</b> on.</li>
-           <li>In Chrome, tap <b>⋮</b>, then <b>Settings</b>, <b>Site settings</b>, <b>Location</b>, and allow <b>${esc(location.host)}</b>.</li>
+           <li>Open your phone's <b>Settings</b>, then <b>Apps</b>, then <b>JWG Crew</b> (or Chrome), then <b>Permissions</b>, and allow <b>Location</b>.</li>
            <li>Come back here and tap <b>Try again</b>. If it asks, tap <b>Allow</b>.</li></ol>`;
-    return hero('pin', 'orange', 'Hold on', denied ? 'Location is off' : "Can't find you", 'A punch needs your location, so Barb can see it was at the shop.') + `
+    return hero('pin', 'orange', 'Hold on', denied ? 'Location is off' : "Can't find you", 'A punch needs your location, so the office can see it was at the shop.') + `
       <div class="card">${steps}</div>
-      <p class="muted">Nothing was saved. Your clock hasn't changed.</p>
-      ${SP()}
-      ${btn('home', 'Cancel', 'ghost sm')}
-      ${btn('retry', 'Try again')}`;
+      <p class="muted">Nothing was saved. Your clock hasn't changed. If it still won't work, call the office and they will enter your time.</p>
+      ${SP()}${foot(btn('home', 'Cancel', 'ghost sm') + btn('retry', 'Try again'))}`;
   },
 
   away: () => hero('pin', 'orange', 'Hold on', "You're not at the shop", 'Clock-in only counts at the shop.') + `
     <span class="where"><i class="dot do"></i>About ${km(ui.punch.dist)} from the shop</span>
     <p class="muted">You can still clock in here. Barb sees where you were and decides.</p>
-    ${SP()}
-    ${btn('home', 'Cancel', 'ghost sm')}
-    ${btn('send', 'Clock in anyway', 'org')}`,
+    ${SP()}${foot(btn('home', 'Cancel', 'ghost sm') + btn('send', 'Clock in anyway', 'org'))}`,
 
   clockout: () => {
     const me = ui.me, since = new Date(me.shift.clock_in);
@@ -695,27 +764,27 @@ const SCREENS = {
         '<span class="where"><i class="dot"></i>At the shop</span>';
     return top + `
       <div class="card">${row('Clocked in', dayTime(since))}${row('Lunch', 'paid')}${me.state === 'break' ? row('Break', 'ends now') : ''}</div>
-      ${SP()}
-      ${btn('home', 'Cancel', 'ghost sm')}
-      ${btn('send', ui.punch.dist ? 'Clock out anyway' : 'Yes, clock me out', ui.punch.dist ? 'org' : 'red')}`;
+      ${SP()}${foot(btn('home', 'No, stay clocked in', 'ghost sm') + btn('send', ui.punch.dist ? 'Clock out anyway' : 'Yes, clock me out', ui.punch.dist ? 'org' : 'red'))}`;
   },
 
-  reason: () => hero('envelope-list', 'slate', 'Quick note for Barb', 'What happened?', 'One tap. Barb sees it next to the punch.') + `
+  'break-ask': () => hero('gauge', 'orange', 'Check first', 'Start an unpaid break?', 'This time is not paid.') + `
+    <div class="card"><p>Lunch is already paid. You don't need this for lunch.</p><p style="margin-top:8px">Only start an unpaid break on a slow day, when the office tells you to.</p></div>
+    ${SP()}${foot(btn('break_start', 'Yes, start unpaid break', 'org sm') + btn('home', 'No, go back'))}`,
+
+  reason: () => hero('envelope-list', 'slate', 'Quick note for Barb', 'What happened?', 'Tap one. Barb sees it next to the punch.') + `
     <div class="chips">${['At a job site', 'At the dump', "Barb OK'd it", 'Other'].map(r =>
       `<button class="chip ${ui.reason === r ? 'on' : ''}" data-act="reason" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
     ${ui.reason === 'Other' ? `<textarea id="other" maxlength="300" placeholder="Tell Barb what happened">${esc(ui.other)}</textarea>` : ''}
-    ${SP()}
-    ${btn('home', 'Later', 'ghost sm')}
-    ${btn('send-reason', 'Send', '', !reasonReady())}`,
+    ${SP()}${foot(btn('home', 'Later', 'ghost sm') + (ui.reason === 'Other' ? btn('send-reason', 'Send', '', !reasonReady()) : ''))}`,
 
   done: () => {
     const d = ui.done;
-    return `<div class="hero green" style="min-height:200px"><div class="htxt"><div class="kick">Nice work, ${esc(first())}</div><h2>Done for today</h2>
+    return `<div class="hero green"><div class="htxt"><div class="kick">Nice work, ${esc(first())}</div><h2>Done for today</h2>
       <div class="sub">${d.hours == null ? '&nbsp;' : hrs(d.hours) + ' on the clock'}</div></div>${fel('clock-checks-watch', 'big')}</div>
       <div class="card">${row('Clocked in', fDay.format(new Date(d.in)) + ' ' + time(d.in))}${row('Lunch', 'paid')}${row('Clocked out', fDay.format(new Date(d.out)) + ' ' + time(d.out))}
-        ${row('Counts on', fDayLong.format(new Date(d.in)))}${row('This shift', d.hours == null ? '…' : hrs(d.hours))}</div>
-      <p class="muted">If anything was off, Barb fixes it and you'll see why here.</p>
-      ${SP()}` + tabs('clock');
+        ${row('Counts on', fDayLong.format(new Date(d.in)))}${d.hours == null ? '' : row('This shift', hrs(d.hours))}</div>
+      <p class="muted">Something look wrong? Tell Barb and she can fix it.</p>
+      ${SP()}${foot('', 'clock')}`;
   },
 
   hours: () => {
@@ -726,38 +795,39 @@ const SCREENS = {
       const pills = (shifts.some(x => !x.end) ? ' <span class="pill p-ok">on now</span>' : '') +
         (shifts.some(x => x.end && ymd(x.end) !== date) ? ' <span class="pill p-g">overnight</span>' : '');
       const total = shifts.reduce((a, x) => a + Number(x.hours), 0);
-      return `<div class="row"><span>${label} ${monthDay(date)}${pills}</span>${shifts.length ? `<b>${hrs(total)}</b>` : '<span class="muted">—</span>'}</div>`;
+      return `<div class="row"><span>${label} ${monthDay(date)}${pills}</span>${shifts.length ? `<b>${hrs(total)}</b>` : '<span class="muted">none</span>'}</div>`;
     }).join('');
     return hero('sticker', 'green', `Week of ${monthDay(start)}`, w ? hrs(w.total_hours) : '…', 'Hours only. Barb checks them before payroll.') + `
       <div class="card">${days}</div>
-      <div class="wk">${btn('prev-week', '‹ Last week', 'ghost sm')}${btn('next-week', 'Next week ›', 'ghost sm', start >= thisWeek)}</div>
-      ${SP()}` + tabs('hours');
+      <div class="wk">${btn('prev-week', 'Last week', 'ghost sm')}${btn('next-week', 'Next week', 'ghost sm', start >= thisWeek)}</div>
+      <p class="muted ctr">Something look wrong? Tell Barb and she can fix it.</p>
+      ${SP()}${foot('', 'hours')}`;
   },
 
   // Three steps per site: Plow (tractors), Walks (sidewalk pickups), Salt (salt trucks). GPS ticks them; you can tick your own step.
   snow: () => {
     const L = ui.snow;
+    if (ui.snowMap) return mapView() + tabs('snow');
     if (L.loading) return hero('snowball', 'sky', 'Snow sites', 'Loading…') + SP() + tabs('snow');
-    if (L.none && ui.snowMap) return mapView() + tabs('snow');
-    if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow run yet', 'The list starts by itself when a salt truck leaves the yard at night, or when Barb calls you in.') +
+    if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow run yet', 'The list starts by itself when a salt truck leaves the yard at night, or when the office calls a run.') +
       mapToggle() + SP() + tabs('snow');
     const ended = !!L.callout.closed_at, saltRun = L.callout.kind === 'salt', sites = L.sites, mine = ended ? [] : L.my_steps;
     const done = sites.filter(s => s.done_at).length, allDone = sites.length > 0 && done === sites.length;
     const left = s => STEPS.some(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at);
-    const ready = s => s.steps.salt.need && !s.steps.salt.at && (!s.steps.plow.need || s.steps.plow.at);
-    const show = { all: () => true, mine: left, ready, done: s => s.done_at }[ui.snowShow] || (() => true);
+    const showing = mine.length && ui.snowShow === 'mine' ? 'mine' : 'all';
+    const show = showing === 'mine' ? left : () => true;
     const bars = STEPS.map(([k, name]) => {
       const need = sites.filter(s => s.steps[k].need), n = need.filter(s => s.steps[k].at).length;
-      return `<div class="sn-sum"><span>${name}</span><b><i class="st-${k}" style="width:${need.length ? (n / need.length * 100).toFixed(1) : 0}%"></i></b><span>${n} of ${need.length}</span></div>`;
+      return `<div class="sn-sum"><span>${name}</span><b><i style="width:${need.length ? (n / need.length * 100).toFixed(1) : 0}%"></i></b><span>${n} of ${need.length}</span></div>`;
     }).join('');
-    const chip = (v, label) => `<button class="chip ${ui.snowShow === v ? 'on' : ''}" data-act="snow-show" data-v="${v}">${label}</button>`;
-    const groups = SNOW_GROUPS.map(([g, name, color]) => {
+    const chip = (v, label) => `<button class="chip ${showing === v ? 'on' : ''}" data-act="snow-show" data-v="${v}">${label}</button>`;
+    const groups = SNOW_GROUPS.map(([g, name]) => {
       const gs = sites.filter(s => s.group === g);
       const rows = gs.filter(show).map(s => {
         const cells = STEPS.map(([k, label]) => {
           const st = s.steps[k], can = mine.includes(k) && st.need, m = st.mark;
           const val = !st.need ? 'Not needed' : st.at ? time(st.at) : can ? 'Tap if done' : 'Not yet';
-          const cls = `sn-step st-${k} ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}`;
+          const cls = `sn-step ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}`;
           const inner = `<span>${label}</span><b>${val}</b>`;
           // Your own tick can be undone; GPS ticks and other people's ticks can't.
           if (can && (!st.at || (m && m.mine))) return `<button class="${cls}" data-act="mark" data-id="${esc(s.id)}" data-step="${k}" data-on="${st.at ? '' : '1'}">${inner}</button>`;
@@ -772,9 +842,9 @@ const SCREENS = {
             v.counts || v.open ? '' : ' <span class="muted">(too short to count)</span>'}</div>`;
         }).join('')}${STEPS.filter(([k]) => s.steps[k].mark).map(([k, label]) => `<div><b>${label}</b> · ticked by ${esc(s.steps[k].mark.by)} at ${time(s.steps[k].mark.at)}</div>`).join('')}${
           !s.visits && !STEPS.some(([k]) => s.steps[k].mark) ? '<div class="muted">No truck has stopped here yet.</div>' : ''}</div>`;
-        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}"><button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${note}</button><div class="sn-steps">${cells}</div>${detail}</div>`;
+        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}"><button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-name">${esc(s.name)}</span>${note}<span class="sn-code">${esc(s.code)}</span></button><div class="sn-steps">${cells}</div>${detail}</div>`;
       }).join('');
-      return rows ? `<div class="sn-group"><div class="sn-gh"><span class="sn-dot" style="background:${color}"></span>${esc(name)}<span class="muted">${gs.filter(s => s.done_at).length} of ${gs.length}</span></div>${rows}</div>` : '';
+      return rows ? `<div class="sn-group"><div class="sn-gh">${esc(name)}<span class="muted">${gs.filter(s => s.done_at).length} of ${gs.length}</span></div>${rows}</div>` : '';
     }).join('');
     const can = mine.map(k => STEPS.find(x => x[0] === k)[1]).join(' and ');
     const who = ended ? 'This run is over. A new one starts by itself when a salt truck leaves the yard.'
@@ -782,24 +852,22 @@ const SCREENS = {
       : can ? `You're in ${esc(L.my_truck)}. You can tick ${can}.` : 'Ticks itself from the trucks. Clock in with your truck to tick your own step.';
     const head = `<div class="hero sky"><div class="htxt"><div class="kick">${ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}</h2>
         <div class="sub">${who}</div></div>${fel(allDone ? 'sticker' : saltRun ? 'salt' : 'snowball')}</div>`;
-    if (ui.snowMap) return mapView() + tabs('snow');
     return head + `${mapToggle()}
       <div class="card sn-sums">${bars}</div>
-      <div class="chips">${chip('all', 'All')}${mine.length ? chip('mine', `Left for me (${sites.filter(left).length})`) : ''}${chip('ready', `Ready to salt (${sites.filter(ready).length})`)}${chip('done', `Done (${done})`)}</div>
-      ${groups || '<div class="card good ctr">Nothing here.</div>'}
+      ${mine.length ? `<div class="chips">${chip('mine', `Left for me (${sites.filter(left).length})`)}${chip('all', `All sites (${sites.length})`)}</div>` : ''}
+      ${groups || '<div class="card good ctr">Nothing left for you. Every site has your step done.</div>'}
       <p class="muted ctr">Tap a site name to see which trucks were there.${L.synced_at ? `<br>Trucks checked at ${time(L.synced_at)}.` : ''}</p>
       ${SP()}` + tabs('snow');
   },
 
   timeoff: () => {
     const STATUS = { pending: '<span class="pill p-org">Waiting for Barb</span>', approved: "<span class=\"pill p-ok\">OK'd</span>", denied: "<span class=\"pill p-bad\">Not OK'd</span>" };
-    const list = ui.me.timeoff.map(t => `<div class="to"><div class="row"><span><b>${dayRange(t.start, t.end)}</b> · ${esc(t.kind_label)}</span>${STATUS[t.status]}</div>${
+    const list = ui.me.timeoff.map(t => `<div class="to"><div class="row"><span><b>${dayRange(t.start, t.end)}</b><br>${esc(t.kind_label)}</span>${STATUS[t.status]}</div>${
       t.note ? `<p class="muted">${esc(t.note)}</p>` : ''}${t.decision_note ? `<p class="muted">Barb: ${esc(t.decision_note)}</p>` : ''}${
-      t.status === 'pending' ? `<button class="link in" data-act="to-cancel" data-id="${esc(t.id)}">Cancel this request</button>` : ''}</div>`).join('');
+      t.status === 'pending' ? `<button class="btn ghost sm" data-act="to-cancel" data-id="${esc(t.id)}">Cancel this request</button>` : ''}</div>`).join('');
     return hero('yard-gate', 'green', 'Time off', 'Need a day off?', "Ask here. Barb says OK or not. OK'd days go on the schedule.") + `
       ${list ? `<div class="card"><h3>Your requests</h3>${list}</div>` : '<p class="muted">No requests yet.</p>'}
-      ${SP()}
-      ${btn('to-new', 'Ask for time off')}` + tabs('timeoff');
+      ${SP()}${foot(btn('to-new', 'Ask for time off'), 'timeoff')}`;
   },
 
   'timeoff-new': () => {
@@ -812,36 +880,44 @@ const SCREENS = {
       <div class="lbl">What for?</div>
       <div class="chips">${ui.me.timeoff_kinds.map(k => `<button class="chip ${t.kind === k.id ? 'on' : ''}" data-act="to-kind" data-id="${esc(k.id)}">${esc(k.label)}</button>`).join('')}</div>
       <textarea id="to-note" maxlength="300" placeholder="Note for Barb (if you want)">${esc(t.note)}</textarea>
-      ${SP()}
-      ${btn('tab-timeoff', 'Cancel', 'ghost sm')}
-      ${btn('to-send', 'Send to Barb', '', !toReady())}`;
+      ${SP()}${foot(btn('tab-timeoff', 'Cancel', 'ghost sm') + btn('to-send', 'Send to Barb', '', !toReady()))}`;
   },
 };
 
 const km = m => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;
 const reasonReady = () => ui.reason && (ui.reason !== 'Other' || ui.other.trim());
 
-// The flexible gap that pushes buttons to the bottom; errors and "working on it" sit with it.
+// The flexible gap that pushes the foot to the bottom; errors and "working on it" sit with it.
 const SP = () => (ui.err ? `<div class="card bad" role="alert">${esc(ui.err)}</div>` : '') + '<div class="sp"></div>' +
   (ui.busy ? `<p class="muted ctr" role="status">${esc(ui.busy)}</p>` : '');
 
-let shown = '';
+let shown = '', shownAt = 0;
 function render() {
-  const top = `<div class="top"><span class="brand">JWG Crew</span><span>${time(Date.now())}</span></div>`;
+  const night = isNight();
+  document.documentElement.classList.toggle('night', night);
+  document.querySelector('meta[name="theme-color"]').content = night ? '#0f1512' : '#f4f7f5';
+  const phone = ui.me && ui.me.office_phone;
+  const top = `<div class="top"><span class="brand">${tablet() ? esc(ui.me.truck.name) : 'JWG Crew'}</span>${
+    phone ? `<a class="call" href="tel:${esc(phone)}">Call the office</a>` : ''}</div>`;
   const app = document.getElementById('app');
   app.classList.toggle('full', ui.view === 'snow' && ui.snowMap); // the map screen is exactly one screen tall
   app.innerHTML = top + SCREENS[ui.view]();
   if (ui.busy) document.querySelectorAll('#app button').forEach(b => { b.disabled = true; });
-  if (shown !== ui.view) { shown = ui.view; scrollTo(0, 0); } // a new screen starts at the top
+  if (shown !== ui.view) { shown = ui.view; shownAt = Date.now(); scrollTo(0, 0); } // a new screen starts at the top
   if (ui.view === 'snow' && ui.snowMap) placeMap();
+  keepAwake();
 }
 
 // ---------- taps ----------
 const ACTS = {
   pick: el => { ui.pick = ui.names[el.dataset.i]; ui.view = 'confirm'; ui.err = ''; render(); },
-  names: () => showNames(),
+  names: () => { ui.err = ''; if (ui.names.length) { ui.view = 'names'; render(); } else showCode(); },
+  'code-send': () => sendCode(),
+  tablet: () => { ui.err = ''; ui.view = 'tablet'; render(); },
+  tpick: el => { ui.tpick = ui.setupTrucks[el.dataset.i]; ui.view = 'tconfirm'; ui.err = ''; render(); },
   reload: () => { ui.err = ''; render(); loadMe(); },
-  request: () => requestPhone(),
+  request: () => requestSetup('phone'),
+  'request-truck': () => requestSetup('truck'),
   install: async () => { const a = installAsk; if (!a) return; a.prompt(); const r = await a.userChoice; installAsk = null; if (r.outcome === 'accepted') localStorage.setItem('jwgcrew.installed', '1'); render(); },
   clock_in: () => showTrucks('in'),
   'switch-truck': () => showTrucks('switch'),
@@ -849,13 +925,15 @@ const ACTS = {
   'truck-go': () => startPunch('clock_in'),
   'truck-switch': () => setTruck(),
   clock_out: () => startPunch('clock_out'),
+  'break-ask': () => { ui.err = ''; ui.view = 'break-ask'; render(); },
   break_start: () => startPunch('break_start'),
   break_end: () => startPunch('break_end'),
-  retry: () => startPunch(ui.punch.kind),
+  retry: () => { ui.view = 'home'; startPunch(ui.punch.kind); },
   send: () => sendPunch(),
   home: () => { ui.punch = null; ui.err = ''; ui.view = 'home'; render(); loadMe(); },
   note: () => { const p = missingNote(); ui.reasonFor = { punch: p, kind: p.kind }; ui.reason = ''; ui.other = ''; ui.err = ''; ui.view = 'reason'; render(); },
-  reason: el => { ui.reason = el.dataset.r; render(); if (ui.reason === 'Other') document.getElementById('other').focus(); },
+  // One tap sends it. "Other" opens a box to type in, then Send.
+  reason: el => { ui.reason = el.dataset.r; if (ui.reason !== 'Other') return sendReason(); render(); document.getElementById('other').focus(); },
   'send-reason': () => sendReason(),
   'tab-clock': () => { ui.err = ''; ui.view = 'home'; render(); loadMe(); },
   'tab-hours': () => showHours(sunday(ymd(Date.now()))),
@@ -890,10 +968,18 @@ const ACTS = {
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
-  if (el && !el.disabled && ACTS[el.dataset.act]) ACTS[el.dataset.act](el);
+  if (!el || el.disabled || !ACTS[el.dataset.act]) return;
+  // A new screen ignores taps for a moment, so a double tap can't press the button that just appeared under the finger.
+  if (Date.now() - shownAt < 600) return;
+  ACTS[el.dataset.act](el);
 });
 function onField(e) {
   const id = e.target.id, v = e.target.value;
+  if (id === 'code') {
+    ui.code = v;
+    document.querySelector('[data-act="code-send"]').disabled = v.replace(/\D/g, '').length !== 6;
+    return;
+  }
   if (id === 'other') {
     ui.other = v;
     document.querySelector('[data-act="send-reason"]').disabled = !reasonReady();
@@ -909,7 +995,7 @@ function onField(e) {
 document.addEventListener('input', onField);
 document.addEventListener('change', onField);
 
-// Keep the clock and timers moving; refresh when the phone comes back to the app. The snow list reloads every minute while open.
+// Keep the timers moving; refresh when the phone comes back to the app. The snow list reloads every minute while open.
 setInterval(() => { if (['home', 'snow'].includes(ui.view) && !ui.busy) render(); }, 15000);
 setInterval(() => { if (ui.view === 'snow' && !ui.busy) loadSnow(); }, 60000);
 // Live: every 30 s. Resting: every 2 minutes (the spots only change every 5 anyway), which also notices when it goes live.
@@ -917,10 +1003,14 @@ setInterval(() => {
   if (ui.view !== 'snow' || !ui.snowMap || document.visibilityState !== 'visible' || ui.busy) return;
   if ((ui.live && ui.live.live) || Date.now() - geo.got >= 115000) loadLive();
 }, 30000);
+// A tablet left on the map all night never "comes back to the app", so it looks for a new version every hour as well.
+const checkUpdate = () => { if (!IOS || STANDALONE) navigator.serviceWorker.getRegistration().then(r => r && r.update()); };
+setInterval(checkUpdate, 3600000);
 document.addEventListener('visibilitychange', () => {
+  keepAwake();
   if (document.visibilityState !== 'visible' || ui.busy) return;
   if (ui.reloadDue) return location.reload();
-  if (!IOS || STANDALONE) navigator.serviceWorker.getRegistration().then(r => r && r.update()); // the Home Screen app resumes, so look for a new version
+  checkUpdate(); // the Home Screen app resumes, so look for a new version
   if (ui.view === 'done') ui.view = 'home';
   if (['home', 'pending', 'timeoff'].includes(ui.view)) loadMe();
   if (ui.view === 'snow') loadSnow();
@@ -928,14 +1018,16 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // ---------- start ----------
-if (IOS && !STANDALONE) {
+if (OLD_PHONE) {
+  ui.view = 'old'; render();
+} else if (IOS && !STANDALONE) {
   ui.view = 'install'; render();
 } else {
   // A new version takes over: reload into it, unless they're in the middle of something (then on the next return to the app).
   const hadWorker = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (hadWorker) ui.reloadDue = true;
-    if (ui.reloadDue && !ui.busy && ['home', 'snow', 'hours', 'timeoff', 'done', 'pending', 'loading'].includes(ui.view)) location.reload();
+    if (ui.reloadDue && !ui.busy && ['home', 'snow', 'hours', 'timeoff', 'done', 'pending', 'loading', 'code'].includes(ui.view)) location.reload();
   });
   navigator.serviceWorker.register('sw.js');
   render();

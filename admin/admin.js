@@ -101,10 +101,11 @@ function fmtHours(h) {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
 }
 
-const KIND = { clock_in: 'Clock in', clock_out: 'Clock out', break_start: 'Break start', break_end: 'Break end' };
+const KIND = { clock_in: 'Clock in', clock_out: 'Clock out', break_start: 'Break start', break_end: 'Break end', truck: 'Switched truck' };
 const FLAG = {
   outside_shop: 'Not at the shop', low_accuracy: 'Weak GPS', unscheduled: 'Not on the schedule',
   truck_mismatch: 'Doesn’t match the truck', open_shift: 'Forgot to clock out?',
+  open_long: 'Clocked in over 16 hours', long_shift: 'Shift over 16 hours', break_open: 'Break never ended',
 };
 const TRUCK_NOTE = 'Matched to truck back in yard';
 function flagWords(f) { return FLAG[f] || f.replace(/_/g, ' '); }
@@ -267,8 +268,8 @@ async function loadToday() {
 // ---------- Phones ----------
 async function loadPhones() {
   const el = $('tab-phones');
-  let rows, trucks;
-  try { [rows, trucks] = await Promise.all([rpc('tc_admin_devices'), rpc('tc_admin_trucks')]); } catch (err) { showError(err.message); return; }
+  let rows, trucks, cfg;
+  try { [rows, trucks, cfg] = await Promise.all([rpc('tc_admin_devices'), rpc('tc_admin_trucks'), rpc('tc_admin_settings')]); } catch (err) { showError(err.message); return; }
   if (tab !== 'phones') return;
 
   const pending = rows.filter((d) => d.status === 'pending');
@@ -277,7 +278,7 @@ async function loadPhones() {
   const pendingHtml = pending.length
     ? pending.map((d) => `<div class="dev pending">
         <div class="info"><b>${esc(d.crew_name)}</b><div class="muted">${esc(d.label || 'Phone')} · asked ${esc(fmtWhen(d.created_at))}</div>
-        <div class="muted">Only OK it if ${esc(d.crew_name)} just set up this phone.</div></div>
+        <div class="muted">${d.truck_id ? 'Only OK it if you just set up a tablet for this truck.' : `Only OK it if ${esc(d.crew_name)} just set up this phone.`}</div></div>
         <button class="sb go big" data-ok="${esc(d.id)}">OK</button>
         <button class="sb no big" data-no="${esc(d.id)}">Not them</button></div>`).join('')
     : '<p class="empty">No phones waiting.</p>';
@@ -285,7 +286,7 @@ async function loadPhones() {
   const activeHtml = active.length
     ? active.map((d) => `<div class="dev">
         <div class="info"><b>${esc(d.crew_name)}</b><div class="muted">${esc(d.label || 'Phone')}${d.approved_at ? ' · OK’d ' + esc(fmtWhen(d.approved_at)) : ''}</div></div>
-        <button class="sb" data-reset="${esc(d.id)}" data-name="${esc(d.crew_name)}">Reset</button></div>`).join('')
+        <button class="sb" data-reset="${esc(d.id)}" data-name="${esc(d.truck_id ? d.crew_name : d.crew_name + '’s phone')}">Reset</button></div>`).join('')
     : '<p class="empty">No phones set up yet.</p>';
 
   const trucksHtml = trucks.length
@@ -299,9 +300,11 @@ async function loadPhones() {
     : '<p class="empty">No trucks yet.</p>';
 
   el.innerHTML = `<div class="og">
+    <section class="sec full"><h2>Shop code</h2><p class="shopcode">${esc(cfg.shop_code)}</p>
+      <p class="muted">Post this at the shop. A new phone or tablet asks for it once, at setup. It keeps strangers from seeing the crew’s names.</p></section>
     <section class="sec full"><h2>Waiting for your OK ${pending.length ? `<span class="pill p-org">${pending.length}</span>` : ''}</h2>${pendingHtml}</section>
-    <section class="sec full"><h2>Phones in use</h2>${activeHtml}
-      <p class="muted">Reset a phone when it's lost, replaced or given to someone else. That person picks their name again and waits for your OK.</p></section>
+    <section class="sec full"><h2>Phones and tablets in use</h2>${activeHtml}
+      <p class="muted">Reset a phone when it's lost, replaced or given to someone else. That person picks their name again and waits for your OK. A truck tablet only shows that truck its snow sites. It can't clock anyone in.</p></section>
     <section class="sec full"><h2>Trucks</h2>${trucksHtml}
       <p class="muted">The crew picks one of these at clock-in. Hide a truck nobody should pick. The list comes from Geotab every 5 minutes.</p></section>
   </div>`;
@@ -313,7 +316,7 @@ async function loadPhones() {
   el.querySelectorAll('[data-no]').forEach((b) => b.addEventListener('click', () =>
     act(b, () => rpc('tc_admin_device_set', { p_id: b.dataset.no, p_status: 'revoked' }), loadPhones)));
   el.querySelectorAll('[data-reset]').forEach((b) => b.addEventListener('click', () => {
-    if (!confirm(`Reset ${b.dataset.name}'s phone? It stops working until they set it up again and you OK it.`)) return;
+    if (!confirm(`Reset ${b.dataset.name}? It stops working until it is set up again and you OK it.`)) return;
     act(b, () => rpc('tc_admin_device_set', { p_id: b.dataset.reset, p_status: 'revoked' }), loadPhones);
   }));
 }
@@ -352,11 +355,22 @@ function reviewCard(r, i) {
       <div class="acts"><button class="sb go" type="submit" data-act="save">Save</button><button class="sb" type="button" data-act="cancel">Cancel</button></div>
     </form>`;
 
+  const pills = (r.flags || []).map((f) => `<span class="pill p-org">${esc(flagWords(f))}</span>`).join('');
+  if (r.type === 'truck' && !r.flags.includes('truck_mismatch')) {
+    const p = r.punch;
+    return `<div class="flag" data-i="${i}">
+      <div class="head"><b>${esc(r.crew_name)}: ${esc(fmtWhen(r.clock_in))} to ${esc(fmtTime(p.at))}</b><span class="muted">${day}</span></div>
+      <div class="pills">${pills}</div>
+      <div class="acts">
+        <button class="sb go" data-act="keep">It’s right, keep it</button>
+        <button class="sb" data-act="time">Change the clock-out time</button>
+      </div>${form}</div>`;
+  }
   if (r.type === 'truck') {
     const p = r.punch;
     return `<div class="flag" data-i="${i}">
       <div class="head"><b>${esc(r.crew_name)}: clocked out ${esc(fmtTime(p.at))} · truck back in the yard ${esc(fmtTime(r.truck_back))}${r.truck ? ` (${esc(r.truck)})` : ''}</b><span class="muted">${day}</span></div>
-      <div class="pills"><span class="pill p-org">${esc(flagWords('truck_mismatch'))}</span></div>
+      <div class="pills">${pills}</div>
       <div class="acts">
         <button class="sb go" data-act="truck">Pay to truck time</button>
         <button class="sb" data-act="keep">Keep ${esc(fmtTime(p.at))}</button>
@@ -365,12 +379,12 @@ function reviewCard(r, i) {
 
   if (r.type === 'open') {
     return `<div class="flag bad" data-i="${i}">
-      <div class="head"><b>${esc(r.crew_name)}: still clocked in · truck back in yard ${esc(fmtTime(r.truck_back))}${r.truck ? ` (${esc(r.truck)})` : ''}</b><span class="muted">${day}</span></div>
-      <div class="pills"><span class="pill p-org">${esc(flagWords('open_shift'))}</span></div>
+      <div class="head"><b>${esc(r.crew_name)}: still clocked in${r.truck_back ? ` · truck back in yard ${esc(fmtTime(r.truck_back))}` : ''}${r.truck ? ` (${esc(r.truck)})` : ''}</b><span class="muted">${day}</span></div>
+      <div class="pills">${pills}</div>
       <div class="muted">Clocked in ${esc(fmtWhen(r.clock_in))}</div>
       <div class="acts">
-        <button class="sb go" data-act="out">Clock out at ${esc(fmtTime(r.suggested_at))}</button>
-        <button class="sb" data-act="outAt">Clock out at another time</button>
+        ${r.suggested_at ? `<button class="sb go" data-act="out">Clock out at ${esc(fmtTime(r.suggested_at))}</button>` : ''}
+        <button class="sb${r.suggested_at ? '' : ' go'}" data-act="outAt">Clock out at ${r.suggested_at ? 'another' : 'a'} time</button>
       </div>${form}</div>`;
   }
 
@@ -421,7 +435,7 @@ function wireReview(card, r) {
     const pickTime = m === 'time' || m === 'outAt';
     card.querySelector('[data-only="time"]').hidden = !pickTime;
     newAt.required = pickTime;
-    newAt.value = toLocalInput(m === 'outAt' ? r.suggested_at : (r.punch ? r.punch.at : r.at));
+    newAt.value = toLocalInput(m === 'outAt' ? (r.suggested_at || new Date().toISOString()) : (r.punch ? r.punch.at : r.at));
     note.value = m === 'truck' || m === 'out' ? TRUCK_NOTE : '';
     note.setCustomValidity('');
     save.textContent = LABEL[m][0];
@@ -465,8 +479,9 @@ async function loadWeek() {
     for (const d of r.days || []) (byDate[d.date] = byDate[d.date] || []).push(d);
     const cells = dates.map((date) => {
       const shifts = byDate[date] || [];
-      if (!shifts.length) return '<td><span class="muted">—</span></td>';
-      return '<td>' + shifts.map((s) => {
+      const open = `<td class="daycell" tabindex="0" role="button" data-crew="${esc(r.crew_id)}" data-date="${date}">`;
+      if (!shifts.length) return open + '<span class="muted">—</span></td>';
+      return open + shifts.map((s) => {
         const span = `${fmtTime(s.start)} – ${s.end ? fmtTime(s.end) : 'now'}`;
         const brk = s.break_min ? `<span class="muted">${esc(s.break_min)} min break</span>` : '';
         const truck = s.truck ? `<span class="muted"${s.truck_back ? ` title="Truck back in yard ${esc(fmtTime(s.truck_back))}"` : ''}>${esc(s.truck)}</span>` : '';
@@ -488,15 +503,88 @@ async function loadWeek() {
       <button class="sb go" id="wkIif"${rows.length ? '' : ' disabled'}>QuickBooks file</button>
     </div>
     ${rows.length ? `<div class="scroll"><table class="wk"><tr><th>Name</th>${head}<th>Total</th></tr>${body}</table></div>` : '<p class="empty">No hours this week.</p>'}
-    <p class="muted">Sunday to Saturday. Hours are clock-in to clock-out, less any unpaid break. Overnight shifts count on the day they started. A shift still open shows its hours so far and ends in “now”. Hover a truck to see when it got back to the yard.</p>
+    <p class="muted"><b>Click any day</b> to see its punches, fix a time, or add a punch someone missed.</p>
+    <div id="day"></div>
+    <p class="muted">Sunday to Saturday. Hours are clock-in to clock-out, less any unpaid break. Overnight shifts count on the day they started. A shift still open shows its hours so far and ends in “now”; it is left out of both files until it has a clock-out. Hover a truck to see when it got back to the yard.</p>
     <p class="muted">QuickBooks file: names must match QuickBooks exactly. Import it with File → Utilities → Import → IIF Files.</p>
   </section>`;
 
   $('wkPrev').addEventListener('click', () => { weekStart = addDays(weekStart, -7); loadWeek(); });
   $('wkNext').addEventListener('click', () => { weekStart = addDays(weekStart, 7); loadWeek(); });
   if ($('wkThis')) $('wkThis').addEventListener('click', () => { weekStart = sundayOf(todayStr()); loadWeek(); });
+  el.querySelectorAll('.daycell').forEach((c) => {
+    const go = () => openDay(c.dataset.crew, c.dataset.date);
+    c.addEventListener('click', go);
+    c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  });
   $('wkCsv').addEventListener('click', downloadCsv);
   $('wkIif').addEventListener('click', (e) => downloadIif(e.currentTarget));
+}
+
+// ---------- One person's day (opened from the Week table) ----------
+// Every punch that day (and the next morning, for overnight shifts). The office can change a time, remove a punch,
+// put a removed one back, or add one that was missed. Every change needs a note and is kept in the history.
+const PSTATUS = { ok: ['OK', 'p-ok'], pending: ['In Needs a look', 'p-org'], approved: ['OK’d by the office', 'p-ok'], rejected: ['Not counted', 'p-g'] };
+async function openDay(crew, date) {
+  clearError();
+  let d;
+  try { d = await rpc('tc_admin_day', { p_crew: crew, p_date: date }); } catch (err) { showError(err.message); return; }
+  const el = $('day');
+  if (tab !== 'week' || !el) return;
+  const list = d.punches.length ? d.punches.map((p) => {
+    const st = PSTATUS[p.status];
+    const notes = (p.notes || []).map((n) => `<div class="muted">${esc(fmtWhen(n.at))}: ${esc(n.note || n.action)}</div>`).join('');
+    return `<div class="dev${p.status === 'rejected' ? ' dim' : ''}">
+      <div class="info"><b>${esc(KIND[p.kind] || p.kind)} · ${esc(fmtWhen(p.at))}</b> <span class="pill ${st[1]}">${esc(st[0])}</span>
+        <div class="muted">${[p.truck ? esc(p.truck) : '', p.by_office ? 'Added by the office' : '', p.reason && !p.by_office ? `“${esc(p.reason)}”` : ''].filter(Boolean).join(' · ')}</div>${notes}</div>
+      <button class="sb" data-pm="change" data-id="${esc(p.id)}" data-at="${esc(p.at)}">Change time</button>
+      ${p.status === 'rejected' ? `<button class="sb" data-pm="back" data-id="${esc(p.id)}">Put back</button>` : `<button class="sb no" data-pm="remove" data-id="${esc(p.id)}">Remove</button>`}</div>`;
+  }).join('') : '<p class="empty">No punches this day.</p>';
+  el.innerHTML = `<section class="sec day">
+    <div class="weekbar"><h2>${esc(d.name)} · ${esc(fmtDay(date))}</h2><button class="sb go" data-pm="add">Add a punch</button><button class="sb" id="dayClose">Close</button></div>
+    ${list}
+    <form class="edit" id="dayForm" hidden>
+      <b id="dfTitle"></b>
+      <label id="dfKindL">Punch<select id="dfKind">${['clock_in', 'clock_out', 'break_start', 'break_end'].map((k) => `<option value="${k}">${KIND[k]}</option>`).join('')}</select></label>
+      <label id="dfAtL">Time<input type="datetime-local" id="dfAt"></label>
+      <label id="dfTruckL">Truck<select id="dfTruck"><option value="">No truck</option>${d.trucks.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}</select></label>
+      <label>Note (required)<textarea id="dfNote" placeholder="Why" required></textarea></label>
+      <div class="acts"><button class="sb go" type="submit" id="dfSave">Save</button><button class="sb" type="button" id="dfCancel">Cancel</button></div>
+    </form></section>`;
+  const form = $('dayForm');
+  let mode = '', id = null;
+  const TITLE = { add: 'Add a punch', change: 'Change the time', remove: 'Remove this punch (it stays in the history, but no longer counts)', back: 'Put this punch back' };
+  const showTruck = () => { $('dfTruckL').hidden = mode !== 'add' || $('dfKind').value !== 'clock_in'; };
+  el.querySelectorAll('[data-pm]').forEach((b) => b.addEventListener('click', () => {
+    mode = b.dataset.pm; id = b.dataset.id || null;
+    form.hidden = false;
+    $('dfTitle').textContent = TITLE[mode];
+    $('dfKindL').hidden = mode !== 'add';
+    const pick = mode === 'add' || mode === 'change';
+    $('dfAtL').hidden = !pick;
+    $('dfAt').required = pick;
+    $('dfAt').value = mode === 'change' ? toLocalInput(b.dataset.at) : date === todayStr() ? toLocalInput(new Date().toISOString()) : `${date}T07:00`;
+    $('dfNote').value = '';
+    $('dfSave').className = mode === 'remove' ? 'sb no' : 'sb go';
+    showTruck();
+    (pick ? $('dfAt') : $('dfNote')).focus();
+  }));
+  $('dfKind').addEventListener('change', showTruck);
+  $('dfCancel').addEventListener('click', () => { form.hidden = true; });
+  $('dayClose').addEventListener('click', () => { el.innerHTML = ''; });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = $('dfNote').value.trim();
+    $('dfNote').setCustomValidity(text ? '' : 'Write a short note first.');
+    if (!form.reportValidity()) return;
+    const call = mode === 'add'
+      ? () => rpc('tc_admin_punch_add', { p_crew: crew, p_kind: $('dfKind').value, p_at: fromLocalInput($('dfAt').value),
+          p_truck: $('dfKind').value === 'clock_in' ? ($('dfTruck').value || null) : null, p_note: text })
+      : () => rpc('tc_admin_punch_set', { p_id: id, p_at: mode === 'change' ? fromLocalInput($('dfAt').value) : null, p_remove: mode === 'remove', p_note: text, p_date: date });
+    act($('dfSave'), call, async () => { await loadWeek(); await openDay(crew, date); });
+  });
+  $('dfNote').addEventListener('input', () => $('dfNote').setCustomValidity(''));
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 function csvCell(v) {
@@ -521,10 +609,10 @@ function downloadCsv() {
   const lines = [['Name', ...dates.map((d) => `${fmtDay(d).slice(0, 3)} ${d}`), 'Total hours']];
   for (const r of weekRows) {
     const sums = dates.map((date) => {
-      const shifts = (r.days || []).filter((d) => d.date === date);
+      const shifts = (r.days || []).filter((d) => d.date === date && d.end); // finished shifts only, same as the QuickBooks file
       return shifts.length ? shifts.reduce((a, s) => a + Number(s.hours || 0), 0).toFixed(2) : '';
     });
-    lines.push([r.name, ...sums, Number(r.total_hours || 0).toFixed(2)]);
+    lines.push([r.name, ...sums, sums.reduce((a, v) => a + Number(v || 0), 0).toFixed(2)]);
   }
   const csv = lines.map((l) => l.map(csvCell).join(',')).join('\r\n') + '\r\n';
   saveFile(csv, 'text/csv;charset=utf-8', `jwg-hours-week-of-${weekStart}.csv`);

@@ -346,6 +346,7 @@ const JOB = { plow: 'Plow', walk: 'Walks', salt: 'Salt' };
 function geojson(d) {
   const f = (ll, p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll[1], ll[0]] }, properties: p });
   const sites = d.sites.map(x => f(x.ll, { id: x.s.id, name: x.s.name,
+    plow: !!x.s.steps.plow.at, walk: !!x.s.steps.walk.at, salt: !!x.s.steps.salt.at,
     state: x.left.length ? 'need' : x.mineDone || x.s.done_at ? 'done' : 'todo' }));
   const yard = d.trucks.filter(x => x.yard && !x.me);
   const trucks = d.trucks.filter(x => !x.yard || x.me).map(x => f([x.t.lat, x.t.lng], {
@@ -393,6 +394,10 @@ async function buildLayers() {
     'circle-stroke-color': ring, 'circle-stroke-width': 2.5 } });
   m.addLayer({ id: 'site-check', type: 'symbol', source: 'sites', filter: ['==', ['get', 'state'], 'done'],
     layout: { 'icon-image': 'jwg-check', 'icon-size': z(.55, .95), 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  // A dot under the pin for each confirmed step: plow amber, walks purple, salt blue (the list's colours).
+  [['plow', '#f59e0b', -10], ['walk', '#7c5cff', 0], ['salt', '#2f7bff', 10]].forEach(([k, color, dx]) =>
+    m.addLayer({ id: 'site-' + k, type: 'circle', source: 'sites', filter: ['all', ['==', ['get', k], true], ['!=', ['get', 'state'], 'done']],
+      paint: { 'circle-radius': z(3.5, 5), 'circle-color': color, 'circle-stroke-color': ring, 'circle-stroke-width': 1.5, 'circle-translate': [dx, big ? 20 : 15] } }));
   // Sites go by the names the crew knows them by (the codes are only the list's index). Sites that need you: always,
   // when it fits; the rest once you zoom in.
   m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites',
@@ -542,7 +547,7 @@ function mapCard(d) {
   const c = cardSite(d);
   if (c) {
     const s = c.s, dist = d.me ? km(metres([d.me.t.lat, d.me.t.lng], c.ll)) : '';
-    const status = STEPS.filter(([k]) => s.steps[k].need).map(([k, n]) => `<span class="${s.steps[k].at ? 'y' : ''}">${n}: <b>${s.steps[k].at ? time(s.steps[k].at) : 'not yet'}</b></span>`).join('');
+    const status = STEPS.filter(([k]) => s.steps[k].need).map(([k, n]) => `<span class="${s.steps[k].at ? 'y' : ''}">${n}: <b>${s.steps[k].at ? time(s.steps[k].at) : s.steps[k].gps ? `not confirmed · ${esc(s.steps[k].gps.truck)} here ${time(s.steps[k].gps.at)}` : 'not yet'}</b></span>`).join('');
     const doneBtns = c.left.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
     return `<div class="mc">${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
       <div class="mc-kick">${c.next ? 'Next for you' : c.left.length ? 'Needs you' : s.done_at ? 'Done' : 'Site'}${dist ? ` · ${dist} away` : ''}</div>
@@ -634,7 +639,9 @@ async function turnOnPush() {
 }
 
 // ---------- screens ----------
-const fel = (name, cls = '') => `<img class="fel ${cls}" src="fellows/${name}.webp" alt="">`;
+const plain = () => localStorage.getItem('jwgcrew.plain') === '1'; // the look without the mascots
+const fel = (name, cls = '') => plain() ? '' : `<img class="fel ${cls}" src="fellows/${name}.webp" alt="">`;
+const lookBtn = () => `<button class="lookbtn" data-act="look">${plain() ? 'Show the mascots' : 'Hide the mascots'}</button>`;
 const hero = (name, tone, kick, title, sub = '') =>
   `<div class="hero ${tone}"><div class="htxt">${kick ? `<div class="kick">${kick}</div>` : ''}<h2>${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${fel(name)}</div>`;
 // The clock is one ring. frac (0 to 1) is how much of it is lit; ms shows as the time in the middle, or `big` as plain words.
@@ -771,7 +778,7 @@ const SCREENS = {
           ${me.shift.truck_back ? `<p class="muted">Truck back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
         ${btn('switch-truck', 'Switch truck', 'ghost sm')}
         ${punches}${pushCard()}
-        ${btn('break-ask', 'Unpaid break (slow day only)', 'ghost sm')}
+        ${btn('break-ask', 'Unpaid break (slow day only)', 'ghost sm')}${lookBtn()}
         ${SP()}${foot(btn('clock_out', 'Clock out', 'red'), 'clock')}`;
     }
     if (me.state === 'break') {
@@ -789,11 +796,11 @@ const SCREENS = {
         <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
         ${installCard()}${pushCard()}${SP()}${foot(btn('', `Opens at ${time(opens)}`, 'off', true), 'clock')}`;
     }
-    const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'shop';
+    const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'truck';
     return ringHero({ name: look, tone: 'green', kick: `${greet()}, ${esc(first())}`, big: 'Ready', sub: t ? `Shift starts ${hm(t.start)}` : 'when you are',
       note: t || c ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in." }) + noteCard + calloutCard() + `
       <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
-      ${punches}${installCard()}${pushCard()}${SP()}${foot(btn('clock_in', 'Clock in'), 'clock')}`;
+      ${punches}${installCard()}${pushCard()}${lookBtn()}${SP()}${foot(btn('clock_in', 'Clock in'), 'clock')}`;
   },
 
   truck: () => {
@@ -886,7 +893,7 @@ const SCREENS = {
       ${SP()}${foot('', 'hours')}`;
   },
 
-  // Three steps per site: Plow (tractors), Walks (sidewalk pickups), Salt (salt trucks). GPS ticks them; you can tick your own step.
+  // Three steps per site: Plow (tractors), Walks (sidewalk pickups), Salt (salt trucks). Only a press of the button ticks a step; a truck's GPS stop shows as "here", not as done.
   snow: () => {
     const L = ui.snow;
     if (ui.snowMap) return mapView() + tabs('snow');
@@ -911,10 +918,11 @@ const SCREENS = {
       const rows = gs.filter(show).map(s => {
         const cells = STEPS.map(([k, label]) => {
           const st = s.steps[k], can = mine.includes(k) && st.need, m = st.mark;
-          const val = !st.need ? 'Not needed' : st.at ? time(st.at) : can ? 'Tap if done' : idle ? '–' : 'Not yet';
-          const cls = `sn-step st-${k} ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}${ui.pop === s.id + k ? ' hit' : ''}`;
-          const inner = `<span>${label}</span><b>${val}</b>`;
-          // Your own tick can be undone; GPS ticks and other people's ticks can't.
+          const seen = st.need && !st.at && st.gps; // a truck stopped here, but nobody has pressed the button
+          const val = !st.need ? 'Not needed' : st.at ? time(st.at) : can ? 'Tap if done' : seen ? 'Not confirmed' : idle ? '–' : 'Not yet';
+          const cls = `sn-step st-${k} ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}${seen ? ' seen' : ''}${ui.pop === s.id + k ? ' hit' : ''}`;
+          const inner = `<span>${label}</span><b>${val}</b>${seen ? `<em>${esc(st.gps.truck)} here ${time(st.gps.at)}</em>` : ''}`;
+          // Only a press ticks a step. Your own tick can be undone; other people's can't.
           if (can && (!st.at || (m && m.mine))) return `<button class="${cls}" data-act="mark" data-id="${esc(s.id)}" data-step="${k}" data-on="${st.at ? '' : '1'}">${inner}</button>`;
           return `<div class="${cls}">${inner}</div>`;
         }).join('');
@@ -951,7 +959,7 @@ const SCREENS = {
     const list = ui.me.timeoff.map(t => `<div class="to"><div class="row"><span><b>${dayRange(t.start, t.end)}</b><br>${esc(t.kind_label)}</span>${STATUS[t.status]}</div>${
       t.note ? `<p class="muted">${esc(t.note)}</p>` : ''}${t.decision_note ? `<p class="muted">Barb: ${esc(t.decision_note)}</p>` : ''}${
       t.status === 'pending' ? `<button class="btn ghost sm" data-act="to-cancel" data-id="${esc(t.id)}">Cancel this request</button>` : ''}</div>`).join('');
-    return hero('yard-gate', 'green', 'Time off', 'Need a day off?', "Ask here. Barb says OK or not. OK'd days go on the schedule.") + `
+    return hero('envelope-wave', 'green', 'Time off', 'Need a day off?', "Ask here. Barb says OK or not. OK'd days go on the schedule.") + `
       ${list ? `<div class="card"><h3>Your requests</h3>${list}</div>` : '<p class="muted">No requests yet.</p>'}
       ${SP()}${foot(btn('to-new', 'Ask for time off'), 'timeoff')}`;
   },
@@ -1058,6 +1066,7 @@ const ACTS = {
   'map-all': () => fitMap(mapData(), false),
   'snow-show': el => { ui.snowShow = el.dataset.v; render(); },
   'snow-open': el => { ui.snowOpen = ui.snowOpen === el.dataset.id ? null : el.dataset.id; render(); },
+  look: () => { localStorage.setItem('jwgcrew.plain', plain() ? '' : '1'); render(); },
   mark: el => markStep(el.dataset.id, el.dataset.step, !!el.dataset.on),
   'tab-timeoff': () => { ui.err = ''; ui.view = 'timeoff'; render(); loadMe(); },
   'to-new': () => newTimeoff(),

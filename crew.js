@@ -364,9 +364,8 @@ async function arrowImage() {
 }
 
 async function buildLayers() {
-  // At night the map is OpenFreeMap's dark style (it only carries the regular font), with light labels on dark halos.
-  const N = geo.night, m = geo.map, bold = [N ? 'Noto Sans Regular' : 'Noto Sans Bold'], d = geojson(mapData());
-  const halo = N ? '#0f1512' : '#fff', ring = N ? '#0f1512' : '#fff';
+  const N = geo.night, m = geo.map, bold = ['Noto Sans Bold'], d = geojson(mapData());
+  const halo = N ? '#121924' : '#fff', ring = N ? '#121924' : '#fff';
   const arrow = await arrowImage();
   if (geo.ready || m !== geo.map || m.getSource('sites')) return; // built already, or the map was swapped while the arrow loaded
   if (!m.hasImage('jwg-arrow')) m.addImage('jwg-arrow', arrow, { pixelRatio: 2 });
@@ -415,6 +414,31 @@ async function buildLayers() {
   geo.ready = true;
 }
 
+// The street map is OpenFreeMap's full-colour "liberty" style: green parks, blue water, named streets, like the maps people know.
+// We drop the clutter (small shop icons, transit stops, 3D buildings) and, at night, repaint the same map in dark colours.
+function streetStyle(s, night) {
+  const drop = ['poi_r20', 'poi_transit', 'building-3d', 'natural_earth'];
+  const layers = s.layers.filter(l => !drop.includes(l.id) && !(night && l.paint && l.paint['fill-pattern']));
+  if (night) for (const l of layers) {
+    const id = l.id, p = l.paint = { ...l.paint }, has = w => id.includes(w);
+    if (l.type === 'background') p['background-color'] = '#1a2230';
+    else if (l.type === 'fill') {
+      p['fill-color'] = has('water') ? '#0e2a47' : has('park') || has('grass') || has('pitch') || has('cemetery') ? '#1d3a2c' : has('wood') ? '#1a3427'
+        : has('building') ? '#263247' : has('residential') ? '#1c2534' : has('aeroway') ? '#222c3c' : '#1f2937';
+      if (p['fill-outline-color']) p['fill-outline-color'] = has('building') ? '#2f3d55' : p['fill-color'];
+    } else if (l.type === 'line') {
+      p['line-color'] = has('waterway') ? '#0e2a47' : has('rail') ? '#2e3848' : has('boundary') ? '#46526b' : has('park') ? '#1d3a2c'
+        : has('casing') ? '#141b27' : has('motorway') ? '#8a7440' : has('trunk_primary') ? '#66748c' : has('secondary_tertiary') ? '#525f76'
+        : has('path') ? '#33405a' : '#3d4a60';
+    } else if (l.type === 'symbol' && p['text-color']) {
+      p['text-color'] = has('water') ? '#7fb0e6' : has('highway-name') ? '#b9c3d3' : has('poi') ? '#9fb7a8' : '#dfe6f0';
+      p['text-halo-color'] = '#121924'; p['text-halo-width'] = 1.5;
+      if (has('poi')) p['icon-opacity'] = .6;
+    }
+  }
+  return { ...s, layers };
+}
+
 // The map lives in one element that is moved into each fresh render, so it never reloads.
 function placeMap() {
   const slot = document.getElementById('map-slot');
@@ -425,7 +449,8 @@ function placeMap() {
     geo.night = isNight();
     geo.el = document.createElement('div'); geo.el.className = 'map';
     slot.appendChild(geo.el);
-    geo.map = new maplibregl.Map({ container: geo.el, style: `https://tiles.openfreemap.org/styles/${geo.night ? 'dark' : 'positron'}`, center: [YARD_PT[1], YARD_PT[0]], zoom: 11, attributionControl: { compact: true } });
+    geo.map = new maplibregl.Map({ container: geo.el, center: [YARD_PT[1], YARD_PT[0]], zoom: 11, attributionControl: { compact: true } });
+    geo.map.setStyle('https://tiles.openfreemap.org/styles/liberty', { transformStyle: (_, s) => streetStyle(s, geo.night) });
     geo.map.dragRotate.disable(); geo.map.touchZoomRotate.disableRotation(); geo.map.keyboard.disableRotation();
     geo.map.once('load', async () => {
       geo.el.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show'); // credits behind the (i)

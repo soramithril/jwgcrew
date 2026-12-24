@@ -270,8 +270,8 @@ async function loadSnow() {
 // Tick or untick one step at a site. The server only lets you tick the step your truck does.
 async function markStep(id, step, on) {
   ui.err = ''; ui.busy = 'Saving…'; render();
-  try { ui.snow = await rpc(tablet() ? 'tc_truck_mark' : 'tc_snow_mark', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); } catch (e) { ui.err = e.message; }
-  ui.busy = ''; render();
+  try { ui.snow = await rpc(tablet() ? 'tc_truck_mark' : 'tc_snow_mark', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); if (on) ui.pop = id + step; } catch (e) { ui.err = e.message; }
+  ui.busy = ''; render(); ui.pop = null;
 }
 
 // ---------- live map (Snow sites tab) ----------
@@ -571,8 +571,13 @@ async function turnOnPush() {
 const fel = (name, cls = '') => `<img class="fel ${cls}" src="fellows/${name}.webp" alt="">`;
 const hero = (name, tone, kick, title, sub = '') =>
   `<div class="hero ${tone}"><div class="htxt">${kick ? `<div class="kick">${kick}</div>` : ''}<h2>${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${fel(name)}</div>`;
-const timerHero = (name, tone, kick, ms, sub) =>
-  `<div class="hero ${tone}"><div class="htxt"><div class="kick">${kick}</div><div class="timer">${dur(ms)}</div><div class="sub">${sub}</div></div>${fel(name)}</div>`;
+// The clock is one ring. frac (0 to 1) is how much of it is lit; ms shows as the time in the middle, or `big` as plain words.
+const RING = 641; // the ring's length in its own units
+const ringHero = ({ name, tone, kick, ms, big, sub, frac = 0, live, note }) =>
+  `<div class="hero ring ${tone}"><div class="ringwrap"><svg class="rg" viewBox="0 0 232 232" aria-hidden="true"><defs><linearGradient id="rg-${tone}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--r1)"/><stop offset="1" style="stop-color:var(--r2)"/></linearGradient></defs>
+    <circle class="tr" cx="116" cy="116" r="102"/><circle class="pr" cx="116" cy="116" r="102" stroke="url(#rg-${tone})" style="stroke-dashoffset:${(RING * (1 - Math.min(1, Math.max(0, frac)))).toFixed(0)}"/></svg>
+    <div class="mid"><small class="${live ? 'live' : ''}">${kick}</small>${ms == null ? `<b class="words">${big}</b>` : `<b class="timer" data-count="${Math.round(ms / 60000)}">${dur(ms)}</b>`}<span>${sub}</span></div></div>
+    ${note ? `<div class="ringnote">${note}</div>` : ''}${fel(name, 'corner')}</div>`;
 // A little phone that plays the Home Screen steps on a loop: 4 scenes, 3 s each, a finger shows where to tap.
 const demo = (os) => {
   const icon = '<img class="d-ic" src="icons/icon-192.png" alt="">';
@@ -603,8 +608,12 @@ const ICON = {
 const tab = (on, id, icon, label) => `<button class="tab ${on === id ? 'on' : ''}" data-act="tab-${id}">${icon}${label}</button>`;
 // The Snow sites tab shows in snow season (November to April), or any time a snow or salt run is on.
 const snowSeason = () => { const m = Number(ymd(Date.now()).slice(5, 7)); return m >= 11 || m <= 4 || !!(ui.me.callout && ui.me.callout.kind !== 'other'); };
-const tabsBar = on => `<nav class="tabs" aria-label="App sections">${tab(on, 'clock', ICON.clock, 'Clock')}${snowSeason() ? tab(on, 'snow', ICON.snow, 'Snow sites') : ''}${
-  tab(on, 'hours', ICON.cal, 'My hours')}${tab(on, 'timeoff', ICON.sun, 'Time off')}</nav>`;
+let pillAt = null; // where the tab pill sat on the last screen, so it can slide from there
+const tabsBar = on => {
+  const ids = ['clock', ...(snowSeason() ? ['snow'] : []), 'hours', 'timeoff'], i = ids.indexOf(on);
+  return `<nav class="tabs" aria-label="App sections"><i class="pill" style="--n:${ids.length};--i:${i};--from:${pillAt == null ? i : pillAt}"></i>${tab(on, 'clock', ICON.clock, 'Clock')}${snowSeason() ? tab(on, 'snow', ICON.snow, 'Snow sites') : ''}${
+    tab(on, 'hours', ICON.cal, 'My hours')}${tab(on, 'timeoff', ICON.sun, 'Time off')}</nav>`;
+};
 // The foot is pinned to the bottom of every screen: the main button (lowest), then the tabs. A truck tablet has no tabs.
 const foot = (actions, on) => `<div class="foot">${actions}${on && !tablet() ? tabsBar(on) : ''}</div>`;
 const tabs = on => foot('', on);
@@ -689,7 +698,9 @@ const SCREENS = {
 
     if (me.state === 'on') {
       const since = new Date(me.shift.clock_in);
-      return timerHero('wheel', 'green', `On the clock since ${dayTime(since)}`, now - since - me.shift.break_min * 60000, 'Lunch is paid') + noteCard + `
+      const t = me.today, worked = now - since - me.shift.break_min * 60000;
+      const len = t && t.end ? ((Number(t.end.slice(0, 2)) * 60 + Number(t.end.slice(3, 5)) - Number(t.start.slice(0, 2)) * 60 - Number(t.start.slice(3, 5)) + 1440) % 1440) * 60000 : 8 * 3600000;
+      return ringHero({ name: 'wheel', tone: 'green', kick: 'On the clock', ms: worked, sub: `Since ${dayTime(since)}`, frac: worked / len, live: true, note: 'Lunch is paid' }) + noteCard + `
         <div class="card">${row("Today's shift", shiftText(me.today))}${row('Truck', esc(truckName()))}${row('This week so far', hrs(me.week_hours))}
           ${me.shift.truck_back ? `<p class="muted">Truck back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
         ${btn('switch-truck', 'Switch truck', 'ghost sm')}
@@ -699,7 +710,7 @@ const SCREENS = {
     }
     if (me.state === 'break') {
       const b = new Date(me.punches.find(p => p.kind === 'break_start').at);
-      return timerHero('gauge', 'orange', 'Unpaid break', now - b, `Since ${time(b)}. This time is not paid.`) + noteCard + `
+      return ringHero({ name: 'gauge', tone: 'orange', kick: 'Unpaid break', ms: now - b, sub: `Since ${time(b)}`, frac: (now - b) / 3600000, live: true, note: 'This time is not paid.' }) + noteCard + `
         <div class="card"><p>Lunch is paid, so most days you never use this. It's only for a slow day when the office says to take an unpaid break.</p></div>
         ${btn('clock_out', 'Clock out', 'red sm')}
         ${SP()}${foot(btn('break_end', 'End break, back to work'), 'clock')}`;
@@ -708,12 +719,13 @@ const SCREENS = {
     if (t && now < opens && !me.callout) { // a call-out opens the clock, so no early stop then
       const [h, m] = t.start.split(':').map(Number), [oh, om] = fHm.format(opens).split(':').map(Number);
       const early = ((h * 60 + m) - (oh * 60 + om) + 1440) % 1440; // a midnight start opens the evening before
-      return hero('gauge', 'slate', `${greet()}, ${esc(first())}`, `Opens at ${time(opens)}`, `Your shift starts at ${hm(t.start)}. You can clock in ${early} minutes before.`) + noteCard + `
+      return ringHero({ name: 'gauge', tone: 'slate', kick: `${greet()}, ${esc(first())}`, big: `Opens ${time(opens)}`, sub: `Shift starts ${hm(t.start)}`, note: `You can clock in ${early} minutes before your shift.` }) + noteCard + `
         <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
         ${installCard()}${pushCard()}${SP()}${foot(btn('', `Opens at ${time(opens)}`, 'off', true), 'clock')}`;
     }
     const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'shop';
-    return hero(look, 'green', `${greet()}, ${esc(first())}`, 'Ready when you are', t || c ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in.") + noteCard + calloutCard() + `
+    return ringHero({ name: look, tone: 'green', kick: `${greet()}, ${esc(first())}`, big: 'Ready', sub: t ? `Shift starts ${hm(t.start)}` : 'when you are',
+      note: t || c ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in." }) + noteCard + calloutCard() + `
       <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
       ${punches}${installCard()}${pushCard()}${SP()}${foot(btn('clock_in', 'Clock in'), 'clock')}`;
   },
@@ -779,8 +791,9 @@ const SCREENS = {
 
   done: () => {
     const d = ui.done;
-    return `<div class="hero green"><div class="htxt"><div class="kick">Nice work, ${esc(first())}</div><h2>Done for today</h2>
-      <div class="sub">${d.hours == null ? '&nbsp;' : hrs(d.hours) + ' on the clock'}</div></div>${fel('clock-checks-watch', 'big')}</div>
+    return `<div class="hero green donehero"><div class="okmark"><svg viewBox="0 0 44 44" aria-hidden="true"><path d="M10 23l8 8 16-18"/></svg></div>
+      <div class="kick">Nice work, ${esc(first())}</div><h2>Done for today</h2>
+      ${d.hours == null ? '' : `<div class="bigh" data-count="${Math.round(d.hours * 60)}">${hrs(d.hours)}</div><div class="sub">on the clock</div>`}${fel('clock-checks-watch', 'corner')}</div>
       <div class="card">${row('Clocked in', fDay.format(new Date(d.in)) + ' ' + time(d.in))}${row('Lunch', 'paid')}${row('Clocked out', fDay.format(new Date(d.out)) + ' ' + time(d.out))}
         ${row('Counts on', fDayLong.format(new Date(d.in)))}${d.hours == null ? '' : row('This shift', hrs(d.hours))}</div>
       <p class="muted">Something look wrong? Tell Barb and she can fix it.</p>
@@ -828,7 +841,7 @@ const SCREENS = {
         const cells = STEPS.map(([k, label]) => {
           const st = s.steps[k], can = mine.includes(k) && st.need, m = st.mark;
           const val = !st.need ? 'Not needed' : st.at ? time(st.at) : can ? 'Tap if done' : 'Not yet';
-          const cls = `sn-step st-${k} ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}`;
+          const cls = `sn-step st-${k} ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}${ui.pop === s.id + k ? ' hit' : ''}`;
           const inner = `<span>${label}</span><b>${val}</b>`;
           // Your own tick can be undone; GPS ticks and other people's ticks can't.
           if (can && (!st.at || (m && m.mine))) return `<button class="${cls}" data-act="mark" data-id="${esc(s.id)}" data-step="${k}" data-on="${st.at ? '' : '1'}">${inner}</button>`;
@@ -892,17 +905,32 @@ const reasonReady = () => ui.reason && (ui.reason !== 'Other' || ui.other.trim()
 const SP = () => (ui.err ? `<div class="card bad" role="alert">${esc(ui.err)}</div>` : '') + '<div class="sp"></div>' +
   (ui.busy ? `<p class="muted ctr" role="status">${esc(ui.busy)}</p>` : '');
 
-let shown = '', shownAt = 0;
+const CALM = matchMedia('(prefers-reduced-motion:reduce)');
+// Numbers marked data-count (minutes) run up from zero when a screen opens.
+function countUp(el) {
+  const to = Number(el.dataset.count), t0 = performance.now();
+  (function step(t) { const k = Math.min(1, (t - t0) / 1100); el.textContent = dur(to * (1 - Math.pow(1 - k, 3)) * 60000); if (k < 1 && el.isConnected) requestAnimationFrame(step); })(t0);
+}
+let shown = '', shownAt = 0, enterKey = '';
 function render() {
-  const night = isNight();
-  document.documentElement.classList.toggle('night', night);
-  document.querySelector('meta[name="theme-color"]').content = night ? '#0f1512' : '#f4f7f5';
+  const night = isNight(), root = document.documentElement;
+  root.classList.toggle('night', night);
+  document.querySelector('meta[name="theme-color"]').content = night ? '#06080a' : '#eef1f4';
+  const st = ui.me && ui.me.state, snowOn = ui.view === 'snow' && ui.snow && ui.snow.callout && !ui.snow.callout.closed_at;
+  root.dataset.mood = snowOn ? 'snow' : st === 'on' ? 'on' : st === 'break' ? 'break' : ''; // colours the slow light behind the screen
   const phone = ui.me && ui.me.office_phone;
   const top = `<div class="top"><span class="brand">${tablet() ? esc(ui.me.truck.name) : 'JWG Crew'}</span>${
     phone ? `<a class="call" href="tel:${esc(phone)}">Call the office</a>` : ''}</div>`;
   const app = document.getElementById('app');
   app.classList.toggle('full', ui.view === 'snow' && ui.snowMap); // the map screen is exactly one screen tall
+  const key = ui.view + (ui.view === 'home' ? st : ui.view === 'snow' ? (ui.snow.loading ? 'l' : 'd') + (ui.snowMap ? 'm' : '') : '');
+  const enter = key !== enterKey; enterKey = key;
+  app.classList.toggle('enter', enter);
   app.innerHTML = top + SCREENS[ui.view]();
+  if (enter) {
+    const p = app.querySelector('.pill'); if (p) pillAt = p.style.getPropertyValue('--i');
+    if (!CALM.matches) app.querySelectorAll('[data-count]').forEach(countUp);
+  }
   if (ui.busy) document.querySelectorAll('#app button').forEach(b => { b.disabled = true; });
   if (shown !== ui.view) { shown = ui.view; shownAt = Date.now(); scrollTo(0, 0); } // a new screen starts at the top
   if (ui.view === 'snow' && ui.snowMap) placeMap();
@@ -1034,3 +1062,21 @@ if (OLD_PHONE) {
   render();
   loadMe();
 }
+
+// ---------- light snowfall behind the screen while a run is on (off when the phone asks for less motion) ----------
+(function snowfall() {
+  const cv = document.getElementById('flakes'); if (!cv) return;
+  const cx = cv.getContext('2d'); let fl = [], last = 0;
+  const size = () => { cv.width = innerWidth; cv.height = innerHeight; };
+  size(); addEventListener('resize', size);
+  (function draw(t) {
+    requestAnimationFrame(draw);
+    const on = document.documentElement.dataset.mood === 'snow' && !ui.snowMap && !CALM.matches && document.visibilityState === 'visible';
+    if (!on) { if (fl.length) { fl = []; cx.clearRect(0, 0, cv.width, cv.height); } return; }
+    if (t - last < 33) return; last = t; // about 30 frames a second is plenty
+    if (!fl.length) fl = Array.from({ length: 36 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: 1 + Math.random() * 2.6, v: .5 + Math.random() * 1.2, w: Math.random() * 6 }));
+    cx.clearRect(0, 0, cv.width, cv.height); cx.fillStyle = isNight() ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.95)'; cx.shadowColor = 'rgba(80,120,170,.4)'; cx.shadowBlur = 4;
+    for (const f of fl) { f.y += f.v; f.w += .02; if (f.y > cv.height + 5) { f.y = -5; f.x = Math.random() * cv.width; }
+      cx.beginPath(); cx.arc(f.x + Math.sin(f.w) * 12, f.y, f.r, 0, 7); cx.fill(); }
+  })(0);
+})();

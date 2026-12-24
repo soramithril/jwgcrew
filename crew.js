@@ -320,7 +320,7 @@ async function loadLive() {
 
 // What the map knows, in one place: my steps left per site, and the trucks worth showing.
 function mapData() {
-  const L = ui.live, S = ui.snow && ui.snow.sites ? ui.snow : null, open = S && !S.callout.closed_at;
+  const L = ui.live, S = ui.snow && ui.snow.sites ? ui.snow : null, open = S && S.callout && !S.callout.closed_at;
   const mine = open ? S.my_steps : [];
   const leftFor = s => STEPS.filter(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at).map(([k]) => k);
   // For a truck with a job, "done" means your step is done there; otherwise it means the site is done.
@@ -486,6 +486,7 @@ function mapCard(d) {
       <div class="mc-btns"><a class="btn ghost mc-go" href="${directions(c.ll)}" target="_blank" rel="noopener">Directions</a>${doneBtns}</div></div>`;
   }
   const msg = !d.S ? 'No snow run right now. The map shows where the trucks are.'
+    : !d.S.callout ? 'No snow run right now. Tap a site to get directions.'
     : !d.open ? 'This run is over. Tap a site to see when it was done.'
     : d.mine.length && !d.leftCount ? 'Nothing left for you. Every site has your step done.'
     : d.mine.length ? 'Tap an orange site to see it and get directions.'
@@ -498,7 +499,7 @@ function mapView() {
   const L = ui.live;
   if (!L) return `<div class="map-top"><b>Map</b>${mapToggle()}</div><div class="mapwrap"><div id="map-slot" class="map-slot"><p class="muted">Loading the map…</p></div></div>`;
   const d = mapData();
-  const head = !d.S ? 'Snow map' : !d.open ? 'Last run' : d.mine.length ? (d.leftCount ? `${d.leftCount} left for you` : 'All done for you')
+  const head = !d.S || !d.S.callout ? 'Snow map' : !d.open ? 'Last run' : d.mine.length ? (d.leftCount ? `${d.leftCount} left for you` : 'All done for you')
     : `${d.S.sites.filter(s => s.done_at).length} of ${d.S.sites.length} done`;
   const live = L.live ? '<span class="mp-live">Live</span>' : `<span class="mp-rest">Updated ${time(L.synced_at)}</span>`;
   return `<div class="map-top"><b>${head}</b>${mapToggle()}</div>
@@ -824,12 +825,14 @@ const SCREENS = {
     if (L.loading) return hero('snowball', 'sky', 'Snow sites', 'Loading…') + SP() + tabs('snow');
     if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow run yet', 'The list starts by itself when a salt truck leaves the yard at night, or when the office calls a run.') +
       mapToggle() + SP() + tabs('snow');
-    const ended = !!L.callout.closed_at, saltRun = L.callout.kind === 'salt', sites = L.sites, mine = ended ? [] : L.my_steps;
+    const idle = !L.callout; // no run on: the whole list still shows, with nothing ticked
+    const ended = idle || !!L.callout.closed_at, saltRun = !idle && L.callout.kind === 'salt', sites = L.sites, mine = ended ? [] : L.my_steps;
     const done = sites.filter(s => s.done_at).length, allDone = sites.length > 0 && done === sites.length;
     const left = s => STEPS.some(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at);
     const ready = s => s.steps.salt.need && !s.steps.salt.at && (!s.steps.plow.need || s.steps.plow.at);
     const showing = ui.snowShow === 'mine' && !mine.length ? 'all' : ui.snowShow;
-    const show = { all: () => true, mine: left, ready, done: s => s.done_at }[showing] || (() => true);
+    const forMe = s => STEPS.some(([k]) => mine.includes(k) && s.steps[k].need); // every site that needs your step, done or not
+    const show = { all: () => true, mine: forMe, ready, done: s => s.done_at }[showing] || (() => true);
     const bars = STEPS.map(([k, name]) => {
       const need = sites.filter(s => s.steps[k].need), n = need.filter(s => s.steps[k].at).length;
       return `<div class="sn-sum"><span>${name}</span><b><i class="st-${k}" style="width:${need.length ? (n / need.length * 100).toFixed(1) : 0}%"></i></b><span>${n} of ${need.length}</span></div>`;
@@ -840,7 +843,7 @@ const SCREENS = {
       const rows = gs.filter(show).map(s => {
         const cells = STEPS.map(([k, label]) => {
           const st = s.steps[k], can = mine.includes(k) && st.need, m = st.mark;
-          const val = !st.need ? 'Not needed' : st.at ? time(st.at) : can ? 'Tap if done' : 'Not yet';
+          const val = !st.need ? 'Not needed' : st.at ? time(st.at) : can ? 'Tap if done' : idle ? '–' : 'Not yet';
           const cls = `sn-step st-${k} ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}${ui.pop === s.id + k ? ' hit' : ''}`;
           const inner = `<span>${label}</span><b>${val}</b>`;
           // Your own tick can be undone; GPS ticks and other people's ticks can't.
@@ -858,18 +861,19 @@ const SCREENS = {
           !s.visits && !STEPS.some(([k]) => s.steps[k].mark) ? '<div class="muted">No truck has stopped here yet.</div>' : ''}</div>`;
         return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}"><button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${note}</button><div class="sn-steps">${cells}</div>${detail}</div>`;
       }).join('');
-      return rows ? `<div class="sn-group"><div class="sn-gh"><span class="sn-dot" style="background:${color}"></span>${esc(name)}<span class="muted">${gs.filter(s => s.done_at).length} of ${gs.length}</span></div>${rows}</div>` : '';
+      return rows ? `<div class="sn-group"><div class="sn-gh"><span class="sn-dot" style="background:${color}"></span>${esc(name)}<span class="muted">${idle ? gs.length : `${gs.filter(s => s.done_at).length} of ${gs.length}`}</span></div>${rows}</div>` : '';
     }).join('');
     const can = mine.map(k => STEPS.find(x => x[0] === k)[1]).join(' and ');
-    const who = ended ? 'This run is over. A new one starts by itself when a salt truck leaves the yard.'
+    const who = idle ? 'No run on right now. The list starts by itself when a salt truck leaves the yard at night, or when the office calls a run.'
+      : ended ? 'This run is over. A new one starts by itself when a salt truck leaves the yard.'
       : allDone ? 'Every site is done.'
       : can ? `You're in ${esc(L.my_truck)}. You can tick ${can}.` : 'Ticks itself from the trucks. Clock in with your truck to tick your own step.';
-    const head = `<div class="hero sky"><div class="htxt"><div class="kick">${ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}</h2>
+    const head = `<div class="hero sky"><div class="htxt"><div class="kick">${idle ? 'Snow sites' : ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${idle ? `${sites.length} sites` : `${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}`}</h2>
         <div class="sub">${who}</div></div>${fel(allDone ? 'sticker' : saltRun ? 'salt' : 'snowball')}</div>`;
     return head + `${mapToggle()}
-      <div class="card sn-sums">${bars}</div>
-      <div class="chips sm">${mine.length ? chip('mine', `Left for me (${sites.filter(left).length})`) : ''}${chip('all', `All (${sites.length})`)}${chip('ready', `Ready to salt (${sites.filter(ready).length})`)}${chip('done', `Done (${done})`)}</div>
-      ${groups || `<div class="card good ctr">${showing === 'mine' ? 'Nothing left for you. Every site has your step done.' : 'Nothing here.'}</div>`}
+      ${idle ? '' : `<div class="card sn-sums">${bars}</div>
+      <div class="chips sm">${mine.length ? chip('mine', `My sites (${sites.filter(left).length} left)`) : ''}${chip('all', `All (${sites.length})`)}${chip('ready', `Ready to salt (${sites.filter(ready).length})`)}${chip('done', `Done (${done})`)}</div>`}
+      ${groups || '<div class="card good ctr">Nothing here.</div>'}
       <p class="muted ctr">Tap a site name to see which trucks were there.${L.synced_at ? `<br>Trucks checked at ${time(L.synced_at)}.` : ''}</p>
       ${SP()}` + tabs('snow');
   },

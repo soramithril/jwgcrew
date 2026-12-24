@@ -317,6 +317,15 @@ html.night .sn-step.yes{color:color-mix(in srgb,var(--c) 55%,#fff)}
 .bigh{font-weight:800;font-size:54px;line-height:1.05;letter-spacing:-.04em;font-variant-numeric:tabular-nums;background:linear-gradient(135deg,#0f9f5c,#0a8fa3);-webkit-background-clip:text;background-clip:text;color:transparent;margin-top:6px}
 html.night .bigh{background-image:linear-gradient(135deg,#2fd28a,#38c6ff)}
 
+/* My hours: a bar for each day */
+.wkchart{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;height:190px;padding:16px 12px 12px}
+.wb{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;font-size:12px;font-weight:800;white-space:nowrap}
+.wb span{min-height:18px;color:var(--mute)}.wb b{font-size:14px;color:var(--mute)}
+.wbar{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;border-radius:10px;background:var(--soft)}
+.wbar i{width:100%;border-radius:10px;background:linear-gradient(180deg,var(--a2),var(--a1));box-shadow:0 4px 12px var(--glow);transform-origin:50% 100%}
+.wb.now b{color:var(--go)}.wb.now .wbar{outline:2px solid var(--glow)}
+.enter .wbar i{animation:barup .9s .15s cubic-bezier(.3,.9,.2,1) both}@keyframes barup{from{transform:scaleY(0)}}
+
 /* motion: only when a screen opens (.enter is set by render when the screen really changed) */
 .enter>*:not(.top):not(.foot){animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
 .enter>*:nth-child(3){animation-delay:.06s}.enter>*:nth-child(4){animation-delay:.12s}.enter>*:nth-child(5){animation-delay:.18s}.enter>*:nth-child(n+6){animation-delay:.24s}

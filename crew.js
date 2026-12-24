@@ -355,30 +355,44 @@ function geojson(d) {
   return { sites: { type: 'FeatureCollection', features: sites }, trucks: { type: 'FeatureCollection', features: trucks } };
 }
 
-// A white arrow for trucks that are moving (turned by the truck's heading).
-async function arrowImage() {
-  const img = new Image(48, 48);
-  img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><path d="M24 6 38 40 24 31 10 40Z" fill="#fff"/></svg>');
+// Map pictures, drawn here so there is nothing to download: a truck seen from above (nose up, turned by its heading)
+// and a white check mark for finished sites.
+async function svgImage(w, h, body) {
+  const img = new Image(w, h);
+  img.src = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${body}</svg>`);
   await img.decode();
   return img;
 }
+const truckSvg = fill => `<g stroke="#fff" stroke-width="3.5" stroke-linejoin="round"><rect x="19" y="24" width="26" height="32" rx="5" fill="${fill}"/>
+  <path d="M21 24V15q0-8 11-8t11 8v9Z" fill="${fill}"/></g><rect x="25" y="12" width="14" height="7" rx="2.5" fill="#fff" opacity=".9"/>`;
+const CHECK = '<path d="M7 16.5l6 6 12-13" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>';
 
 async function buildLayers() {
   const N = geo.night, m = geo.map, bold = ['Noto Sans Bold'], d = geojson(mapData());
   const halo = N ? '#121924' : '#fff', ring = N ? '#121924' : '#fff';
-  const arrow = await arrowImage();
-  if (geo.ready || m !== geo.map || m.getSource('sites')) return; // built already, or the map was swapped while the arrow loaded
-  if (!m.hasImage('jwg-arrow')) m.addImage('jwg-arrow', arrow, { pixelRatio: 2 });
+  const pics = { 'jwg-truck': await svgImage(64, 64, truckSvg(N ? '#7d93aa' : C.truck)), 'jwg-truck-me': await svgImage(64, 64, truckSvg(C.me)), 'jwg-check': await svgImage(32, 32, CHECK) };
+  if (geo.ready || m !== geo.map || m.getSource('sites')) return; // built already, or the map was swapped while the pictures loaded
+  for (const k in pics) if (!m.hasImage(k)) m.addImage(k, pics[k], { pixelRatio: 2 });
   m.addSource('sites', { type: 'geojson', data: d.sites });
   m.addSource('trucks', { type: 'geojson', data: d.trucks });
   const big = innerWidth >= 700; // truck tablets: bigger labels
   const z = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 15, b];
   m.addLayer({ id: 'site-sel', type: 'circle', source: 'sites', filter: ['==', ['get', 'id'], ''],
     paint: { 'circle-radius': z(18, 26), 'circle-color': C.need, 'circle-opacity': .25 } });
+  // The site on the card (the next one for you, or the one you tapped) pulses.
+  (function pulse() {
+    if (m !== geo.map) return;
+    requestAnimationFrame(pulse);
+    if (!geo.ready || ui.view !== 'snow' || !ui.snowMap || CALM.matches || document.visibilityState !== 'visible') return;
+    const k = (performance.now() % 1700) / 1700;
+    m.setPaintProperty('site-sel', 'circle-radius', 12 + k * 26); m.setPaintProperty('site-sel', 'circle-opacity', .5 * (1 - k));
+  })();
   m.addLayer({ id: 'site', type: 'circle', source: 'sites', paint: {
-    'circle-radius': z(['match', ['get', 'state'], 'need', 8, 5], ['match', ['get', 'state'], 'need', 14, 8]),
+    'circle-radius': z(['match', ['get', 'state'], 'need', 8, 'done', 7, 5], ['match', ['get', 'state'], 'need', 14, 'done', 12, 8]),
     'circle-color': ['match', ['get', 'state'], 'need', C.need, 'done', C.done, C.todo],
     'circle-stroke-color': ring, 'circle-stroke-width': 2.5 } });
+  m.addLayer({ id: 'site-check', type: 'symbol', source: 'sites', filter: ['==', ['get', 'state'], 'done'],
+    layout: { 'icon-image': 'jwg-check', 'icon-size': z(.55, .95), 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   // Sites go by the names the crew knows them by (the codes are only the list's index). Sites that need you: always,
   // when it fits; the rest once you zoom in.
   m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites',
@@ -387,13 +401,15 @@ async function buildLayers() {
     paint: { 'text-color': N ? ['match', ['get', 'state'], 'need', '#ffb784', 'done', '#8fe0ae', '#b9c6be'] : ['match', ['get', 'state'], 'need', '#7a2e05', 'done', '#14532d', '#3d4a43'], 'text-halo-color': halo, 'text-halo-width': 2 } });
   m.addLayer({ id: 'truck-me-ring', type: 'circle', source: 'trucks', filter: ['==', ['get', 'me'], true],
     paint: { 'circle-radius': 24, 'circle-color': C.me, 'circle-opacity': .18 } });
-  m.addLayer({ id: 'truck', type: 'circle', source: 'trucks', paint: {
+  m.addLayer({ id: 'truck', type: 'circle', source: 'trucks', filter: ['!=', ['get', 'driving'], true], paint: {
     'circle-radius': ['case', ['==', ['get', 'me'], true], 14, ['==', ['get', 'yard'], true], 15, 11],
     'circle-color': ['case', ['==', ['get', 'me'], true], C.me, ['==', ['get', 'yard'], true], N ? '#2f6b4a' : '#123d2a', N ? '#5b6f80' : C.truck],
     'circle-opacity': ['case', ['==', ['get', 'stale'], true], .4, 1],
     'circle-stroke-color': N ? '#e8ece9' : '#fff', 'circle-stroke-width': 3 } });
-  m.addLayer({ id: 'truck-arrow', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'driving'], true],
-    layout: { 'icon-image': 'jwg-arrow', 'icon-size': 1, 'icon-rotate': ['get', 'bearing'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true } });
+  m.addLayer({ id: 'truck-icon', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'driving'], true],
+    layout: { 'icon-image': ['case', ['==', ['get', 'me'], true], 'jwg-truck-me', 'jwg-truck'], 'icon-size': big ? 1.9 : 1.5, 'icon-rotate': ['get', 'bearing'],
+      'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+    paint: { 'icon-opacity': ['case', ['==', ['get', 'stale'], true], .45, 1] } });
   m.addLayer({ id: 'yard-count', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'yard'], true],
     layout: { 'text-field': ['get', 'count'], 'text-font': bold, 'text-size': big ? 18 : 15, 'text-allow-overlap': true },
     paint: { 'text-color': '#fff' } });
@@ -404,7 +420,7 @@ async function buildLayers() {
       'text-opacity': ['case', ['==', ['get', 'stale'], true], .6, 1] } });
   // Fat-finger taps: anything within 24 px counts.
   m.on('click', e => {
-    const p = e.point, hit = m.queryRenderedFeatures([[p.x - 24, p.y - 24], [p.x + 24, p.y + 24]], { layers: ['truck', 'site'] });
+    const p = e.point, hit = m.queryRenderedFeatures([[p.x - 24, p.y - 24], [p.x + 24, p.y + 24]], { layers: ['truck', 'truck-icon', 'site'] });
     // The dot nearest the finger wins (crowded spots have many within reach).
     const far = f => { const q = m.project(f.geometry.coordinates); return Math.hypot(q.x - p.x, q.y - p.y); };
     const best = hit.sort((a, b) => far(a) - far(b))[0];
@@ -463,9 +479,33 @@ function drawMap() {
   if (!geo.ready) return;
   const d = mapData(), g = geojson(d), card = cardSite(d);
   geo.map.getSource('sites').setData(g.sites);
-  geo.map.getSource('trucks').setData(g.trucks);
+  glideTrucks(g.trucks);
   geo.map.setFilter('site-sel', ['==', ['get', 'id'], card ? card.s.id : '']);
   if (!geo.fitted) { geo.fitted = true; fitMap(d, true); }
+}
+
+// Trucks glide from where the map last drew them to where they are now (about 2 seconds). A jump of more than
+// about 2 km is not a drive we watched, so that one just appears in its new spot.
+function glideTrucks(fc) {
+  const map = geo.map, src = map.getSource('trucks'), from = geo.pos || {}, t0 = performance.now();
+  const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) >= .025;
+  const moves = f => { const a = from[f.properties.id], b = f.geometry.coordinates; return a && (a[0] !== b[0] || a[1] !== b[1]) && !far(a, b); };
+  cancelAnimationFrame(geo.raf);
+  const put = e => {
+    const pos = {};
+    src.setData({ ...fc, features: fc.features.map(f => {
+      const b = f.geometry.coordinates, a = from[f.properties.id], c = e < 1 && moves(f) ? [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e] : b;
+      pos[f.properties.id] = c;
+      return c === b ? f : { ...f, geometry: { type: 'Point', coordinates: c } };
+    }) });
+    geo.pos = pos;
+  };
+  if (CALM.matches || !fc.features.some(moves)) return put(1);
+  (function step(t) {
+    if (map !== geo.map) return;
+    const k = Math.min(1, (t - t0) / 2000); put(k * (2 - k));
+    if (k < 1) geo.raf = requestAnimationFrame(step);
+  })(t0);
 }
 
 // Show what matters: you and the sites still left for you; if none, every site and truck out working.
@@ -834,10 +874,13 @@ const SCREENS = {
       const pills = (shifts.some(x => !x.end) ? ' <span class="pill p-ok">on now</span>' : '') +
         (shifts.some(x => x.end && ymd(x.end) !== date) ? ' <span class="pill p-g">overnight</span>' : '');
       const total = shifts.reduce((a, x) => a + Number(x.hours), 0);
-      return `<div class="row"><span>${label} ${monthDay(date)}${pills}</span>${shifts.length ? `<b>${hrs(total)}</b>` : '<span class="muted">none</span>'}</div>`;
-    }).join('');
+      return { date, label, total, row: `<div class="row"><span>${label} ${monthDay(date)}${pills}</span>${shifts.length ? `<b>${hrs(total)}</b>` : '<span class="muted">none</span>'}</div>` };
+    });
+    const top = Math.max(8, ...days.map(d => d.total)), today = ymd(Date.now());
+    const chart = `<div class="card wkchart" aria-hidden="true">${days.map(d => `<div class="wb ${d.total ? '' : 'none'} ${d.date === today ? 'now' : ''}">
+      <span>${d.total ? hrs(d.total).replace(' ', '').replace('m', '') : ''}</span><div class="wbar"><i style="height:${d.total ? Math.max(6, d.total / top * 100).toFixed(0) : 0}%"></i></div><b>${d.label}</b></div>`).join('')}</div>`;
     return hero('sticker', 'green', `Week of ${monthDay(start)}`, w ? hrs(w.total_hours) : '…', 'Hours only. Barb checks them before payroll.') + `
-      <div class="card">${days}</div>
+      ${chart}<div class="card">${days.map(d => d.row).join('')}</div>
       <div class="wk">${btn('prev-week', 'Last week', 'ghost sm')}${btn('next-week', 'Next week', 'ghost sm', start >= thisWeek)}</div>
       <p class="muted ctr">Something look wrong? Tell Barb and she can fix it.</p>
       ${SP()}${foot('', 'hours')}`;

@@ -18,11 +18,18 @@
 </head>
 <body>
 <div class="aur a"></div><div class="aur b"></div><canvas id="flakes"></canvas>
-<main class="s" id="app"></main>
+<main class="s" id="app"><div id="boot" class="wait" style="min-height:70vh;text-align:center;font-family:system-ui,sans-serif"><div class="spin"></div><h2>Loading…</h2></div></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 <script src="scene.js"></script>
 <script src="route.js"></script>
 <script src="crew.js"></script>
+<script>
+// The app did not start (a file did not arrive on a weak signal): say so, with a way to try again.
+(function () {
+  var b = document.getElementById('boot'); if (!b) return;
+  b.innerHTML = '<h2 style="font-size:30px;margin:0">The app did not load</h2><p style="font-size:18px;margin:0 24px">Check your signal, then try again.</p><button class="btn" style="min-height:64px;font-size:20px;padding:0 32px" onclick="location.reload()">Try again</button>';
+})();
+</script>
 </body>
 </html>

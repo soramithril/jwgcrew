@@ -300,7 +300,10 @@ const metres = (a, b) => {
 function loadMapLib() {
   if (!geo.loading) geo.loading = new Promise((ok, fail) => {
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = MAPLIB + '.css'; document.head.appendChild(css);
-    const js = document.createElement('script'); js.src = MAPLIB + '.js'; js.onload = ok; js.onerror = () => { geo.loading = null; fail(new Error("The map didn't load. Check the signal.")); };
+    const js = document.createElement('script'); js.src = MAPLIB + '.js';
+    const bad = () => { clearTimeout(slow); geo.loading = null; fail(new Error("The map didn't load. Check your signal.")); };
+    const slow = setTimeout(bad, 20000); // a weak signal can hang without ever failing
+    js.onload = () => { clearTimeout(slow); ok(); }; js.onerror = bad;
     document.head.appendChild(js);
   });
   return geo.loading;
@@ -602,7 +605,9 @@ function mapCard(d) {
 // Map mode: the map fills the screen. A plain line on top says how much is left; the card at the bottom says what to do.
 function mapView() {
   const L = ui.live;
-  if (!L) return `<div class="map-top"><b>Map</b>${mapToggle()}</div><div class="mapwrap"><div id="map-slot" class="map-slot"><p class="muted">Loading the map…</p></div></div>`;
+  if (!L || !window.maplibregl) return `<div class="map-top"><b>Map</b>${mapToggle()}</div><div class="mapwrap"><div class="map-slot map-wait">${ui.err
+    ? `<p role="alert">${esc(ui.err)}</p><button class="btn sm" data-act="snow-map" data-v="1">Try again</button>`
+    : '<div class="spin"></div><p class="muted">Loading the map…</p>'}</div></div>`;
   const d = mapData();
   const head = !d.S || !d.S.callout ? 'Snow map' : !d.open ? 'Last run' : d.mine.length ? (d.leftCount ? `${d.leftCount} left for you` : 'All done for you')
     : `${d.S.sites.filter(s => s.done_at).length} of ${d.S.sites.length} done`;
@@ -677,6 +682,10 @@ async function turnOnPush() {
 // Three looks, kept on the phone in 'jwgcrew.plain': '' = the sculpted pictures (app/art), 'toon' = the cartoon mascots, '1' = no pictures.
 const lookNow = () => { const v = localStorage.getItem('jwgcrew.plain'); return v === '1' || v === 'toon' ? v : ''; };
 const plain = () => lookNow() === '1';
+// Season of the look: by the calendar (May to October is summer), or picked by hand to see the other one.
+const seasonPick = () => { const v = localStorage.getItem('jwgcrew.season'); return v === 'summer' || v === 'winter' ? v : ''; };
+const seasonAuto = () => { const m = Number(ymd(Date.now()).slice(5, 7)); return m >= 5 && m <= 10 ? 'summer' : 'winter'; };
+const seasonNow = () => seasonPick() || seasonAuto();
 // Each mascot's closest sculpted picture. '' = there is none, so that spot stays empty.
 const timeoffView = () => ui.view.startsWith('timeoff') ? 'calendar' : '';
 const ART = { shop: 'yard', 'bay-door': 'yard', truck: 'yard', 'jwg-truck': 'plow', wheel: 'plow', gauge: 'clock', pin: 'pin', sticker: 'check', 'clock-checks-watch': 'check',
@@ -688,7 +697,9 @@ const fel = (name, cls = '') => {
   return a ? `<img class="fel art ${cls}" src="art/${a}.svg" alt="">` : '';
 };
 const lookBtn = () => `<div class="lookpick" role="group" aria-label="Pictures"><span>Pictures</span>${[['', 'New'], ['toon', 'Cartoons'], ['1', 'None']].map(([v, n]) =>
-  `<button class="${lookNow() === v ? 'on' : ''}" data-act="look" data-v="${v}" aria-pressed="${lookNow() === v}">${n}</button>`).join('')}</div>`;
+  `<button class="${lookNow() === v ? 'on' : ''}" data-act="look" data-v="${v}" aria-pressed="${lookNow() === v}">${n}</button>`).join('')}</div>
+  <div class="lookpick" role="group" aria-label="Season"><span>Season</span>${[['', 'Auto'], ['winter', 'Winter'], ['summer', 'Summer']].map(([v, n]) =>
+  `<button class="${seasonPick() === v ? 'on' : ''}" data-act="season" data-v="${v}" aria-pressed="${seasonPick() === v}">${n}</button>`).join('')}</div>`;
 
 // The weather picture at the top of the Clock screen (scene.js). Real Barrie weather when it loads; without it, just the sky.
 let wx = null, wxAt = 0;
@@ -699,7 +710,8 @@ function loadWx() {
     if (ui.view === 'home' && !ui.busy) render();
   }).catch(() => {});
 }
-const sceneTop = () => { try { return window.JWGScene ? `<div class="clockscene">${JWGScene.html({ night: isNight(), weather: wx })}</div>` : ''; } catch (e) { return ''; } };
+const sceneTop = () => { try { return window.JWGScene ? `<div class="clockscene">${JWGScene.html(seasonNow() === seasonAuto() ? { night: isNight(), season: seasonNow(), weather: wx }
+  : { night: isNight(), season: seasonNow(), forced: true, weather: { kind: 'clear', text: seasonNow() === 'summer' ? 'Summer look' : 'Winter look' } })}</div>` : ''; } catch (e) { return ''; } };
 const hero = (name, tone, kick, title, sub = '') =>
   `<div class="hero ${tone}"><div class="htxt">${kick ? `<div class="kick">${kick}</div>` : ''}<h2>${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${fel(name)}</div>`;
 // The clock is one ring. frac (0 to 1) is how much of it is lit; ms shows as the time in the middle, or `big` as plain words.
@@ -726,7 +738,8 @@ const demo = (os) => {
     ['4. Open JWG Crew', 'From your Home Screen, every time.', home, 'f-app'],
   ];
   return `<div class="demo" aria-label="How to put JWG Crew on your Home Screen">${S.map(([t, sub, body, f], i) =>
-    `<div class="d-scene" style="animation-delay:${i * 3}s"><div class="d-phone">${body}<span class="d-finger ${f}" style="animation-delay:${i * 3}s"></span></div><div class="d-cap"><b>${t}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`).join('')}</div>`;
+    `<div class="d-scene" style="animation-delay:${i * 7}s"><div class="d-phone">${body}<span class="d-finger ${f}" style="animation-delay:${i * 7}s"></span></div><div class="d-cap"><b>${t}</b>${sub ? `<span>${sub}</span>` : ''}</div></div>`).join('')}</div>
+    <ol class="d-steps">${S.map(([t, sub]) => `<li><b>${t.slice(3)}</b>${sub ? `<span>${sub}</span>` : ''}</li>`).join('')}</ol>`;
 };
 const row = (k, v) => `<div class="row"><span>${k}</span><b>${v}</b></div>`;
 const btn = (act, label, cls = '', dis = false) => `<button class="btn ${cls}" data-act="${act}"${dis ? ' disabled' : ''}>${label}</button>`;
@@ -1049,11 +1062,12 @@ function countUp(el) {
   const to = Number(el.dataset.count), t0 = performance.now();
   (function step(t) { const k = Math.min(1, (t - t0) / 1100); el.textContent = dur(to * (1 - Math.pow(1 - k, 3)) * 60000); if (k < 1 && el.isConnected) requestAnimationFrame(step); })(t0);
 }
-let shown = '', shownAt = 0, enterKey = '';
+let shown = '', shownAt = 0, enterKey = '', lastMsg = '';
 function render() {
   const night = isNight(), root = document.documentElement;
   root.classList.toggle('night', night);
-  root.classList.toggle('snowy', !!ui.me && ui.me.status === 'active' && snowSeason()); // falling snow in the season (look3d.css), truck tablets too
+  root.classList.toggle('summer', seasonNow() === 'summer');
+  root.classList.toggle('snowy', !!ui.me && ui.me.status === 'active' && snowSeason() && seasonNow() !== 'summer'); // falling snow in the season (look3d.css), truck tablets too
   document.querySelector('meta[name="theme-color"]').content = night ? '#0d1130' : '#dfe9f8';
   const st = ui.me && ui.me.state, snowOn = ui.view === 'snow' && ui.snow && ui.snow.callout && !ui.snow.callout.closed_at;
   root.dataset.mood = snowOn ? 'snow' : st === 'on' ? 'on' : st === 'break' ? 'break' : ''; // colours the slow light behind the screen
@@ -1072,6 +1086,13 @@ function render() {
   }
   if (ui.busy) document.querySelectorAll('#app button').forEach(b => { b.disabled = true; });
   if (shown !== ui.view) { shown = ui.view; shownAt = Date.now(); scrollTo(0, 0); } // a new screen starts at the top
+  // An error or "Saving…" that would land below the screen is brought into view, once.
+  const msg = ui.err || ui.busy;
+  if (msg && msg !== lastMsg) {
+    const a = app.querySelector('[role=alert],[role=status]'), r = a && a.getBoundingClientRect();
+    if (r && (r.top < 60 || r.bottom > innerHeight - 140)) a.scrollIntoView({ block: 'center' });
+  }
+  lastMsg = msg;
   if (ui.view === 'snow' && ui.snowMap) placeMap();
   keepAwake();
 }
@@ -1131,6 +1152,7 @@ const ACTS = {
   'map-all': () => fitMap(mapData(), false),
   'snow-show': el => { ui.snowShow = el.dataset.v; render(); },
   'snow-open': el => { ui.snowOpen = ui.snowOpen === el.dataset.id ? null : el.dataset.id; render(); },
+  season: el => { localStorage.setItem('jwgcrew.season', el.dataset.v || ''); render(); },
   look: el => { localStorage.setItem('jwgcrew.plain', el.dataset.v || ''); render(); },
   mark: el => { if (Date.now() - (ui.markAt || 0) < 2500) return; markStep(el.dataset.id, el.dataset.step, !!el.dataset.on); },
   'tab-timeoff': () => { ui.err = ''; ui.view = 'timeoff'; render(); loadMe(); },

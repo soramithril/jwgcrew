@@ -335,3 +335,32 @@ html.night .bigh{background-image:linear-gradient(160deg,#ffffff 20%,#aab8ff)}
   .s::before,.s::after{animation:none!important}
   .btn,.chip,.who,.call,.tab svg,.sn-step,.mc-x,.mp-btns button{transition:none!important}
 }
+
+/* ---------- summer: the same shapes in lawn green and warm light ---------- */
+html.summer{
+  --bg:#e4f3e2;--bg2:#cfe6d2;--card:#f6fcf3;--well:#d3e8d4;--soft:rgba(50,120,80,.12);--g-bg:#dcecdc;--g-ink:#2c4a3a;
+  --face:linear-gradient(145deg,#fefffb 0%,#eef8ea 45%,#dfefdc 100%);
+  --key2:#e3f1e0;--key3:#a5c5ad;--key-drop:rgba(70,120,90,.34);--groove-d:rgba(70,120,90,.3);
+  --raise:-6px -6px 16px rgba(255,255,255,.9),8px 12px 26px rgba(70,120,90,.3),inset 1px 1px 0 #fff,inset -1px -1px 0 rgba(70,120,90,.14);
+  --raise-sm:-3px -3px 8px rgba(255,255,255,.9),4px 6px 12px rgba(70,120,90,.28),inset 1px 1px 0 #fff,inset -1px -1px 0 rgba(70,120,90,.12);
+  --press:inset 4px 4px 9px rgba(70,120,90,.4),inset -3px -3px 7px rgba(255,255,255,.95);
+  background:
+    radial-gradient(120% 60% at 15% -10%,rgba(255,255,255,.9) 0,rgba(255,255,255,0) 60%),
+    radial-gradient(90% 50% at 100% 100%,rgba(255,224,160,.6) 0,rgba(255,224,160,0) 62%),
+    linear-gradient(180deg,#dff1f4 0%,#dcf0dc 60%,#d3ebcf 100%);
+  background-color:#e4f3e2;background-attachment:fixed}
+html.summer.night{
+  --bg:#0b1c2c;--bg2:#1b4250;--card:#1d4250;--well:#0c2330;--g-bg:#27505c;--g-ink:#d9f2ea;--mute:#b6d6d4;--line:rgba(180,230,220,.17);
+  --face:linear-gradient(145deg,#2a5c68 0%,#1e4654 45%,#153642 100%);
+  --key1:#33707a;--key2:#215060;--key3:#0b2632;--key-hi:rgba(200,245,235,.26);
+  --raise:-5px -5px 14px rgba(110,200,190,.12),9px 12px 26px rgba(2,10,18,.62),inset 1px 1px 0 rgba(200,245,235,.2),inset -1px -1px 0 rgba(0,0,0,.3);
+  --raise-sm:-3px -3px 8px rgba(110,200,190,.12),5px 6px 12px rgba(2,10,18,.6),inset 1px 1px 0 rgba(200,245,235,.22),inset -1px -1px 0 rgba(0,0,0,.3);
+  --press:inset 4px 4px 10px rgba(2,10,18,.72),inset -2px -2px 6px rgba(120,220,200,.17);
+  background:
+    radial-gradient(circle at 34px 48px,#fff 0,#fff 1.2px,transparent 1.9px) 0 0/236px 214px,
+    radial-gradient(circle at 198px 148px,#fff 0,#fff 1.5px,transparent 2.2px) 0 0/314px 262px,
+    radial-gradient(120% 60% at 15% -10%,rgba(96,150,220,.4) 0,rgba(96,150,220,0) 60%),
+    radial-gradient(90% 50% at 96% 104%,rgba(74,170,150,.4) 0,rgba(74,170,150,0) 62%),
+    linear-gradient(180deg,#0b1736 0%,#11284c 46%,#1b4660 100%);
+  background-color:#0f2a48;background-attachment:fixed}
+html.summer .foot::before{display:none}

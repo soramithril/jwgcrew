@@ -130,7 +130,7 @@ html.night .st-plow{--c:#f5a04a}html.night .st-walk{--c:#b79bff}html.night .st-s
 
 /* Home Screen how-to: a little phone playing 4 scenes on a 12 s loop */
 .demo{position:relative;height:330px}
-.d-scene{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;gap:10px;opacity:0;animation:d-show 12s infinite}
+.d-scene{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;gap:10px;opacity:0;animation:d-show 28s infinite}
 @keyframes d-show{0%{opacity:0}2%,23%{opacity:1}25%,100%{opacity:0}}
 .d-phone{position:relative;width:150px;height:250px;border-radius:24px;background:#fff;border:6px solid #1d2420;overflow:hidden;box-shadow:0 6px 18px rgba(16,40,26,.18)}
 .d-cap{text-align:center;min-height:52px}.d-cap b{display:block;font-size:16px}.d-cap span{display:block;color:var(--mute);font-size:13px}
@@ -152,10 +152,14 @@ html.night .st-plow{--c:#f5a04a}html.night .st-walk{--c:#b79bff}html.night .st-s
 .d-home i{width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,.25);justify-self:center}
 .d-app{display:flex;flex-direction:column;align-items:center;gap:2px;justify-self:center}.d-app .d-ic{width:26px;height:26px;border-radius:8px}
 .d-app em{font-style:normal;font-size:7px;color:#fff;white-space:nowrap}
-.d-finger{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:rgba(232,93,12,.55);border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:0;animation:d-tap 12s infinite}
+.d-finger{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:rgba(232,93,12,.55);border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3);opacity:0;animation:d-tap 28s infinite}
 @keyframes d-tap{0%{opacity:0;transform:scale(1.5)}8%{opacity:1;transform:scale(1)}12%{transform:scale(.7)}15%{transform:scale(1)}23%{opacity:1}25%,100%{opacity:0}}
 .f-share{left:56px;top:211px}.f-row{left:65px;top:150px}.f-add{left:111px;top:12px}.f-app{left:58px;top:60px}
 .f-dots{left:113px;top:14px}.f-menu{left:70px;top:142px}.f-inst{left:95px;top:166px}
+
+.d-steps{margin:14px 0 0;padding:0 0 0 26px;font-size:17px;display:grid;gap:10px}.d-steps span{display:block;color:var(--mute);font-size:15px}
+@media (prefers-reduced-motion:reduce){.d-steps{display:none}}
+.map-wait{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;font-size:18px}.map-wait p{margin:0}.map-wait .btn{width:auto;padding:0 28px}
 
 /* live map */
 .seg{display:flex;background:var(--soft);border-radius:16px;padding:4px;gap:4px}

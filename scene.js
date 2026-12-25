@@ -174,10 +174,11 @@
 
   // The rounded hill at the bottom edge, and (when it is freezing) a snowbank with icicles lying on it.
   // Drawn in a 360 x 70 box pinned bottom right; the hill runs on far to the left so wide screens are covered.
-  function ground(p, night, snowy) {
+  function ground(p, night, snowy, summer) {
     var hillTop = 'M-1600 24 C-700 24 -200 27 0 22 C50 14 90 10 130 10 C210 10 290 26 360 46';
     var c1, c2, rim;
-    if (night) { c1 = '#434f96'; c2 = '#1f2756'; rim = '#aab8ff'; }
+    if (summer) { c1 = night ? '#2f7d6c' : '#8fd66b'; c2 = night ? '#123f47' : '#3c9a57'; rim = night ? '#9fe8c8' : '#eaffc9'; }
+    else if (night) { c1 = '#434f96'; c2 = '#1f2756'; rim = '#aab8ff'; }
     else if (snowy) { c1 = '#6f8fd0'; c2 = '#44609f'; rim = '#eaf1ff'; }
     else { c1 = '#63b092'; c2 = '#3a7d69'; rim = '#d6f5e4'; }
     var o = '<svg class="jscene-ground" viewBox="0 0 360 70" preserveAspectRatio="xMaxYMax meet" aria-hidden="true" focusable="false"><defs>' +
@@ -206,7 +207,36 @@
       // sparkle dust on the crest
       o += '<g fill="#fff"><circle cx="64" cy="10" r="1"/><circle cx="96" cy="5" r=".8"/><circle cx="118" cy="3" r="1.1"/><circle cx="20" cy="15" r=".8"/><circle cx="142" cy="2" r=".7"/></g>';
     }
+    if (summer) {
+      // mowing stripes on the lawn, a hedge and a tree where the snowbank sits in winter, flowers along the crest
+      var g1 = night ? '#5fae8e' : '#c4f08a', g2 = night ? '#1d5c58' : '#3f9d52';
+      o += '<defs><clipPath id="' + p + 'hc"><path d="' + hillTop + ' V90 H-1600 Z"/></clipPath>' +
+        '<linearGradient id="' + p + 'lf" gradientUnits="userSpaceOnUse" x1="200" y1="-80" x2="330" y2="40"><stop offset="0" stop-color="' + g1 + '"/><stop offset="1" stop-color="' + g2 + '"/></linearGradient>' +
+        '<linearGradient id="' + p + 'tk" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="' + (night ? '#6a5a78' : '#b98a5c') + '"/><stop offset="1" stop-color="' + (night ? '#30294a' : '#6e4a2c') + '"/></linearGradient>' +
+        clay(p + 'fg', { blur: 2.6, rim: 2.6, shade: night ? '#06222c' : '#1f6a3c', shadeOp: .55, light: night ? '#bff5dc' : '#f6ffd9', lightOp: night ? .45 : .85,
+                         dropBlur: 4, dropY: 4, dropX: 1, drop: night ? '#041019' : '#1d5236', dropOp: night ? .6 : .38 }) +
+        '</defs>';
+      o += '<g clip-path="url(#' + p + 'hc)" fill="#fff" opacity="' + (night ? .06 : .14) + '">';
+      for (var sx = -420; sx < 380; sx += 56) o += '<path d="M' + sx + ' 0 h28 l-36 90 h-28 Z"/>';
+      o += '</g>';
+      o += '<rect x="257" y="-34" width="9" height="46" rx="4" fill="url(#' + p + 'tk)"/>';
+      o += '<g filter="url(#' + p + 'fg)" fill="url(#' + p + 'lf)">' +
+        '<circle cx="262" cy="-58" r="24"/><circle cx="240" cy="-42" r="18"/><circle cx="284" cy="-44" r="19"/><circle cx="262" cy="-36" r="16"/></g>';
+      o += '<g filter="url(#' + p + 'fg)" fill="url(#' + p + 'lf)">' +
+        '<circle cx="196" cy="14" r="14"/><circle cx="220" cy="8" r="17"/><circle cx="300" cy="18" r="16"/><circle cx="326" cy="22" r="18"/><circle cx="352" cy="28" r="16"/>' +
+        '<path d="M184 18 H362 V70 H184 Z"/></g>';
+      var fl = [[30, 17, '#ffd1e8'], [56, 12, '#fff3a6'], [82, 8, '#ffffff'], [108, 6, '#ffb7c9'], [140, 6, '#fff3a6'], [164, 9, '#ffffff']];
+      for (var fi = 0; fi < fl.length; fi++) o += '<path stroke="' + (night ? '#7fd0b0' : '#2f7d44') + '" stroke-width="1.2" d="M' + fl[fi][0] + ' ' + (fl[fi][1] + 2) + ' v8"/>' +
+        '<circle cx="' + fl[fi][0] + '" cy="' + fl[fi][1] + '" r="2.8" fill="' + fl[fi][2] + '"' + (night ? ' opacity=".8"' : '') + '/><circle cx="' + fl[fi][0] + '" cy="' + fl[fi][1] + '" r="1" fill="#f0a020"/>';
+    }
     return o + '</svg>';
+  }
+
+  // Fireflies on a summer night: slow glowing dots low in the scene.
+  function flies(seed) {
+    var r = rng(seed + 4242), o = '<div class="jscene-flies" aria-hidden="true">';
+    for (var i = 0; i < 9; i++) o += '<i style="left:' + f(6 + r() * 88) + '%;top:' + f(46 + r() * 40) + '%;--d:' + f(3 + r() * 4) + 's;--t:' + f(-r() * 6) + 's;--w:' + f(7 + r() * 8) + 's"></i>';
+    return o + '</div>';
   }
 
   /* ---------- Falling snow and rain ---------- */
@@ -253,7 +283,8 @@
     var w = state.weather && typeof state.weather === 'object' ? state.weather : null;
     var kind = w && KINDS[w.kind] ? w.kind : 'clear';
     var hasTemp = !!w && typeof w.temp === 'number' && isFinite(w.temp);
-    var snowy = hasTemp && w.temp < 0;
+    var summer = state.season === 'summer';
+    var snowy = !summer && (state.forced ? true : hasTemp && w.temp < 0);
     var snowCm = w && typeof w.snowCm === 'number' && isFinite(w.snowCm) ? w.snowCm : 0;
     var p = 'jsc' + (++uid) + '-';
     var seed = (night ? 11 : 23) + kind.length * 101 + kind.charCodeAt(1);
@@ -268,12 +299,13 @@
       (w && w.text ? '<div class="jscene-line">' + esc(w.text) + '</div>' : '') +
       '</div>';
 
-    return '<div class="jscene jscene--' + (night ? 'night' : 'day') + ' jscene--' + kind + (snowy ? ' jscene--frozen' : '') +
+    return '<div class="jscene jscene--' + (night ? 'night' : 'day') + ' jscene--' + kind + (snowy ? ' jscene--frozen' : '') + (summer ? ' jscene--summer' : '') +
       '" role="img" aria-label="' + esc(label) + '">' +
       '<div class="jscene-sky"></div>' +
       art(p, night, kind) +
       fall(kind, snowCm, seed) +
-      ground(p, night, snowy) +
+      (summer && night && (kind === 'clear' || kind === 'cloud') ? flies(seed) : '') +
+      ground(p, night, snowy, summer) +
       top +
       '</div>';
   }

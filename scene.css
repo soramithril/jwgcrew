@@ -32,6 +32,24 @@
     radial-gradient(110% 70% at 24% -6%,rgba(255,255,255,.18) 0,rgba(255,255,255,0) 58%),
     linear-gradient(180deg,#3c527f 0%,#5a7099 48%,#8d9fc0 100%)}
 
+/* summer: warmer skies; fireflies at night */
+.jscene--summer.jscene--day.jscene--clear .jscene-sky,.jscene--summer.jscene--day.jscene--cloud .jscene-sky{
+  background:
+    radial-gradient(110% 70% at 24% -6%,rgba(255,255,255,.32) 0,rgba(255,255,255,0) 58%),
+    radial-gradient(120% 55% at 50% 108%,rgba(255,214,150,.75) 0,rgba(255,214,150,0) 64%),
+    linear-gradient(180deg,#1f86d6 0%,#58b4ec 48%,#bfe6f4 100%)}
+.jscene--summer.jscene--night{background:#0f2a48}
+.jscene--summer.jscene--night .jscene-sky{
+  background:
+    radial-gradient(120% 70% at 22% -8%,rgba(96,150,220,.4) 0,rgba(96,150,220,0) 60%),
+    radial-gradient(120% 55% at 60% 110%,rgba(74,170,150,.45) 0,rgba(74,170,150,0) 64%),
+    linear-gradient(180deg,#0b1736 0%,#11284c 45%,#1b4660 100%)}
+.jscene-flies{position:absolute;inset:0;pointer-events:none}
+.jscene-flies i{position:absolute;width:5px;height:5px;border-radius:50%;background:#f4ff9a;box-shadow:0 0 8px 3px rgba(226,255,120,.7);
+  animation:jscene-fly var(--d) ease-in-out var(--t) infinite alternate,jscene-wander var(--w) ease-in-out var(--t) infinite alternate}
+@keyframes jscene-fly{from{opacity:.05}to{opacity:1}}
+@keyframes jscene-wander{from{transform:translate(-14px,6px)}to{transform:translate(16px,-12px)}}
+
 /* stars: two tiled layers of dots that fade in and out against each other (night only) */
 .jscene--night .jscene-sky::before,.jscene--night .jscene-sky::after{content:"";position:absolute;inset:0 0 22% 0;
   background-repeat:repeat;animation:jscene-twinkle 5.5s ease-in-out infinite alternate}

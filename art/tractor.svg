@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<defs>
+<linearGradient id="t-body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb9a0"/><stop offset=".45" stop-color="#f6775f"/><stop offset="1" stop-color="#c4423f"/></linearGradient>
+<radialGradient id="t-tyre" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#555c9a"/><stop offset="1" stop-color="#12153a"/></radialGradient>
+<radialGradient id="t-hub" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff3c4"/><stop offset=".6" stop-color="#ffb648"/><stop offset="1" stop-color="#d6702a"/></radialGradient>
+<linearGradient id="t-blade" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#b9c2f7"/><stop offset="1" stop-color="#5461c2"/></linearGradient>
+<linearGradient id="t-snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c3caf6"/></linearGradient>
+<linearGradient id="t-glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e3ecff" stop-opacity=".55"/><stop offset="1" stop-color="#8fa2f2" stop-opacity=".15"/></linearGradient>
+<filter id="t-sh" x="-25%" y="-25%" width="150%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/><feOffset dx="2" dy="5"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="t-bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+</defs>
+<g transform="translate(-8 -4)">
+<ellipse cx="108" cy="172" rx="86" ry="8" fill="#060822" opacity=".4" filter="url(#t-bl)"/>
+<g filter="url(#t-sh)">
+<polygon points="48,54 94,54 98,96 44,96" fill="url(#t-glass)"/>
+<path d="M44 98L48 52M98 98L94 52" stroke="#262b6a" stroke-width="6" stroke-linecap="round"/>
+<rect x="52" y="64" width="9" height="32" rx="4.5" fill="#262b6a"/>
+<rect x="54" y="82" width="24" height="16" rx="5" fill="#262b6a"/>
+<path d="M100 98L88 78" stroke="#262b6a" stroke-width="3.500" stroke-linecap="round"/>
+<ellipse cx="87" cy="77" rx="8" ry="3" fill="#262b6a" transform="rotate(-32 87 77)"/>
+<rect x="126" y="68" width="7" height="32" rx="3.5" fill="#262b6a"/>
+<rect x="124" y="64" width="11" height="6" rx="3" fill="#4853b4"/>
+<rect x="84" y="124" width="62" height="14" rx="6" fill="#262b6a"/>
+<rect x="144" y="132" width="26" height="7" rx="3.5" fill="#262b6a"/>
+<path d="M70 96H140Q152 96 152 108V124Q152 130 146 130H70Z" fill="url(#t-body)"/>
+<path d="M141 108H152M141 114H152M141 120H152" stroke="#9c2f33" stroke-width="2" opacity=".6"/>
+<path d="M104 100V128" stroke="#9c2f33" stroke-width="1.600" opacity=".5"/>
+<rect x="36" y="42" width="70" height="12" rx="6" fill="url(#t-body)"/>
+<circle cx="152" cy="104" r="9" fill="#ffe08a" opacity=".7" filter="url(#t-bl)"/>
+<ellipse cx="150" cy="104" rx="3.500" ry="5" fill="#fff6c8"/>
+<circle cx="64" cy="134" r="34" fill="url(#t-tyre)"/>
+<circle cx="64" cy="134" r="30" fill="none" stroke="#0c0e2c" stroke-width="7" stroke-dasharray="6 7.090" opacity=".55"/>
+<circle cx="64" cy="134" r="17" fill="url(#t-hub)"/>
+<circle cx="64" cy="134" r="5" fill="#262b6a"/>
+<path d="M24 134A40 40 0 0 1 104 134" fill="none" stroke="#d9544a" stroke-width="8" stroke-linecap="round"/>
+<circle cx="140" cy="150" r="18" fill="url(#t-tyre)"/>
+<circle cx="140" cy="150" r="15" fill="none" stroke="#0c0e2c" stroke-width="5" stroke-dasharray="5 5.470" opacity=".55"/>
+<circle cx="140" cy="150" r="8.500" fill="url(#t-hub)"/>
+<circle cx="140" cy="150" r="3" fill="#262b6a"/>
+<path d="M170 104Q158 134 174 166H186Q170 134 182 104Z" fill="url(#t-blade)"/>
+<path d="M178 168C176 154 182 146 190 147C197 148 198 156 195 160C198 164 196 168 192 168Z" fill="url(#t-snow)"/>
+</g>
+<path d="M76 99.500H140Q147 99.500 149 104M42 45.500H100" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".6"/>
+<path d="M27 126A38 38 0 0 1 60 96.200" fill="none" stroke="#ffffff" stroke-width="2.500" stroke-linecap="round" opacity=".55"/>
+<path d="M172.500 107Q161 134 176 163" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity=".8"/>
+</g>
+</svg>

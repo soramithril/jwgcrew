@@ -165,7 +165,7 @@ html.night .st-plow{--c:#f5a04a}html.night .st-walk{--c:#b79bff}html.night .st-s
 .map-top b{font-weight:800;font-size:26px;color:var(--ink);line-height:1.1}
 .map-top .seg{width:170px;flex:none}
 /* Map screen: exactly one screen tall, the map takes whatever the title, card and tabs leave. */
-.s.full{height:100vh;height:100dvh;min-height:0;overflow:hidden;gap:10px}
+.s.full{height:100vh;height:100dvh;min-height:0;overflow-x:hidden;overflow-y:auto;gap:10px}
 .s.full .foot{position:static;margin:0;padding:0 0 calc(env(safe-area-inset-bottom) + 10px);box-shadow:none}
 .mapwrap{position:relative;flex:1;min-height:200px;border-radius:20px;overflow:hidden;box-shadow:var(--shadow)}
 .map-slot{position:absolute;inset:0;background:var(--soft);display:grid;place-items:center}
@@ -318,8 +318,8 @@ html.night .sn-step.yes{color:color-mix(in srgb,var(--c) 55%,#fff)}
 html.night .bigh{background-image:linear-gradient(135deg,#2fd28a,#38c6ff)}
 
 /* a truck stopped here but nobody pressed the button: dashed, not filled */
-.sn-step em{font-style:normal;font-size:11.5px;font-weight:700;line-height:1.15;color:var(--mute)}
-.sn-step.seen{box-shadow:inset 0 0 0 2px var(--c);background:transparent}.sn-step.seen b{color:var(--c)}
+.sn-step em{font-style:normal;font-size:14px;font-weight:700;line-height:1.15;color:var(--mute)}
+.sn-step.seen:not(.can){box-shadow:inset 0 0 0 2px var(--c);background:transparent}.sn-step.seen:not(.can) b{color:var(--c)}.sn-step.can em{color:#fff}
 .lookbtn{display:block;margin:6px auto 0;padding:10px 14px;border:0;background:none;color:var(--mute);font:inherit;font-size:14px;font-weight:700;text-decoration:underline}
 
 /* My hours: a bar for each day */
@@ -345,3 +345,30 @@ html.night .bigh{background-image:linear-gradient(135deg,#2fd28a,#38c6ff)}
 .enter .sn-group{animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 @media (min-width:900px) and (orientation:landscape){.s.full .foot{background:none}}
+
+/* ---------- wired in with look3d.css: the weather picture, the sculpted pictures, the three looks, directions ---------- */
+.clockscene{--jscene-h:clamp(200px,31vh,260px);--jscene-radius:28px;margin:0 -8px -2px;border-radius:28px;box-shadow:0 14px 28px rgba(3,5,22,.34),inset 0 1px 0 rgba(255,255,255,.2)}
+@media (min-width:600px){.clockscene{--jscene-h:260px}}
+html body .clockscene~.hero.ring::after{content:none}
+.fel.art{filter:drop-shadow(0 8px 10px rgba(3,5,22,.3))}
+.lookpick{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;margin:6px 0 0;color:var(--mute);font-size:16px;font-weight:700}
+.lookpick span{margin-right:2px}
+.lookpick button{min-height:48px;min-width:72px;padding:8px 14px;border:2px solid var(--line);border-radius:999px;background:none;color:var(--mute);font:inherit;font-weight:800}
+.lookpick button.on{border-color:var(--go);color:var(--ink);background:var(--soft)}
+.mc-route{margin:-4px 0 12px;font-size:21px;font-weight:800;color:var(--ink)}
+.mc-gm{display:block;margin:6px auto -6px;padding:10px 12px;min-height:48px;text-align:center;font-size:17px;font-weight:700;color:var(--mute);text-decoration:underline}
+@media (min-width:700px){.mc-route{font-size:28px}.mc-gm{font-size:21px}}
+/* Clock screen: the weather scene is the whole sky, and the ring floats in it */
+.clockscene{--jscene-h:clamp(210px,38vh,330px);--jscene-radius:0px;margin:-76px -20px -64px;border-radius:0;box-shadow:none;-webkit-mask-image:linear-gradient(#000 72%,transparent);mask-image:linear-gradient(#000 72%,transparent)}
+.clockscene .jscene-top{padding-top:58px}
+.clockscene .jscene-art{top:18%;height:82%}
+.top{position:relative;z-index:3}
+html body .clockscene~.hero.ring{background:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding-top:0;overflow:visible}
+html body .clockscene~.hero.ring::before{content:none}
+.clockscene~.hero.ring .ringwrap{width:min(62vw,250px)}
+@media (max-height:700px){.clockscene{--jscene-h:190px;margin-bottom:-40px}.clockscene .jscene-art{display:none}.clockscene~.hero.ring .ringwrap{width:min(52vw,200px)}}
+@media (min-width:600px){.clockscene{--jscene-h:300px;margin-left:-28px;margin-right:-28px}}
+.mc-err{margin:0 0 10px;padding:10px 12px;border-radius:14px;background:#b91c1c;color:#fff;font-size:17px;font-weight:700}
+.s.full .foot{padding-top:10px}.s.full .tab{min-height:72px}
+@media (prefers-reduced-motion:reduce){.demo{height:auto;display:grid;gap:16px}.d-scene{position:static;opacity:1}.d-finger{opacity:1}}
+.mc-kick{margin-right:96px}

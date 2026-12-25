@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<defs>
+<radialGradient id="f-ice" gradientUnits="userSpaceOnUse" cx="90" cy="68" r="70"><stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#e3e9ff"/><stop offset="1" stop-color="#9db0ff"/></radialGradient>
+<linearGradient id="f-snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b9c2f5"/></linearGradient>
+<path id="f-arm" d="M100 80V27M100 46L86 34M100 46L114 34M100 63L90 54M100 63L110 54"/>
+<g id="f-flake" fill="none" stroke-linecap="round" stroke-linejoin="round"><use href="#f-arm"/><use href="#f-arm" transform="rotate(60 100 80)"/><use href="#f-arm" transform="rotate(120 100 80)"/><use href="#f-arm" transform="rotate(180 100 80)"/><use href="#f-arm" transform="rotate(240 100 80)"/><use href="#f-arm" transform="rotate(300 100 80)"/></g>
+<filter id="f-sh" x="-25%" y="-25%" width="150%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/><feOffset dx="2" dy="5"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="f-bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+</defs>
+<ellipse cx="102" cy="188" rx="80" ry="7" fill="#060822" opacity=".35" filter="url(#f-bl)"/>
+<circle cx="100" cy="80" r="50" fill="#9db0ff" opacity=".35" filter="url(#f-bl)"/>
+<g filter="url(#f-sh)">
+<path d="M14 176C30 152 70 144 100 152C126 142 168 150 186 176Q186 186 176 186H24Q14 186 14 176Z" fill="url(#f-snow)"/>
+</g>
+<path d="M34 166C48 156 70 152 90 156" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+<g filter="url(#f-sh)">
+<use href="#f-flake" stroke="#5461c2" stroke-width="10" transform="translate(1.500 4)"/>
+<use href="#f-flake" stroke="url(#f-ice)" stroke-width="10"/>
+<circle cx="100" cy="80" r="10" fill="#ffffff"/>
+</g>
+<use href="#f-flake" stroke="#ffffff" stroke-width="2.500" opacity=".85" transform="translate(-1.500 -1.500)"/>
+<g fill="#ffffff" stroke="#8e98e2" stroke-width=".6"><circle cx="30" cy="60" r="3"/><circle cx="172" cy="48" r="3.500"/><circle cx="164" cy="112" r="2.500"/><circle cx="38" cy="118" r="2.500"/><circle cx="150" cy="18" r="2"/></g>
+</svg>

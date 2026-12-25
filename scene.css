@@ -1,0 +1,108 @@
+/* JWG Crew: the weather scene at the top of the Clock screen. Markup comes from scene.js (JWGScene.html).
+   Layers, back to front: sky, stars, art (moon / sun / clouds / bolt), falling snow or rain, hill and snowbank, text.
+   The host can set --jscene-h (height) and --jscene-radius on .jscene or any parent. */
+
+.jscene{position:relative;display:block;width:100%;height:var(--jscene-h,300px);overflow:hidden;isolation:isolate;
+  border-radius:var(--jscene-radius,0);color:#fff;-webkit-user-select:none;user-select:none;
+  background:#1a2150}
+@media (min-width:600px){.jscene{height:var(--jscene-h,380px)}}
+@media (min-width:900px){.jscene{height:var(--jscene-h,430px)}}
+
+/* ---- sky ---- */
+.jscene-sky{position:absolute;inset:0;
+  background:
+    radial-gradient(120% 70% at 22% -8%,rgba(122,138,236,.42) 0,rgba(122,138,236,0) 60%),
+    radial-gradient(90% 60% at 88% 112%,rgba(96,112,210,.38) 0,rgba(96,112,210,0) 62%),
+    linear-gradient(180deg,#121735 0%,#1a2150 42%,#28316c 100%)}
+.jscene--night.jscene--rain .jscene-sky,.jscene--night.jscene--storm .jscene-sky{
+  background:
+    radial-gradient(120% 70% at 22% -8%,rgba(98,112,196,.34) 0,rgba(98,112,196,0) 60%),
+    linear-gradient(180deg,#0e1229 0%,#171d44 45%,#252d5e 100%)}
+.jscene--day .jscene-sky{
+  background:
+    radial-gradient(110% 70% at 24% -6%,rgba(255,255,255,.34) 0,rgba(255,255,255,0) 58%),
+    radial-gradient(90% 60% at 90% 110%,rgba(214,206,255,.5) 0,rgba(214,206,255,0) 62%),
+    linear-gradient(180deg,#3577cf 0%,#5f9ce6 46%,#a9cbf5 100%)}
+.jscene--day.jscene--cloud .jscene-sky,.jscene--day.jscene--snow .jscene-sky{
+  background:
+    radial-gradient(110% 70% at 24% -6%,rgba(255,255,255,.28) 0,rgba(255,255,255,0) 58%),
+    linear-gradient(180deg,#4674b8 0%,#6f97d2 48%,#b3c8ea 100%)}
+.jscene--day.jscene--rain .jscene-sky,.jscene--day.jscene--storm .jscene-sky{
+  background:
+    radial-gradient(110% 70% at 24% -6%,rgba(255,255,255,.18) 0,rgba(255,255,255,0) 58%),
+    linear-gradient(180deg,#3c527f 0%,#5a7099 48%,#8d9fc0 100%)}
+
+/* stars: two tiled layers of dots that fade in and out against each other (night only) */
+.jscene--night .jscene-sky::before,.jscene--night .jscene-sky::after{content:"";position:absolute;inset:0 0 22% 0;
+  background-repeat:repeat;animation:jscene-twinkle 5.5s ease-in-out infinite alternate}
+.jscene--night .jscene-sky::before{background-size:236px 190px;
+  background-image:
+    radial-gradient(circle at 22px 34px,#fff 0 1.3px,transparent 1.9px),
+    radial-gradient(circle at 96px 118px,#dfe6ff 0 1px,transparent 1.6px),
+    radial-gradient(circle at 168px 52px,#fff 0 1.6px,transparent 2.3px),
+    radial-gradient(circle at 208px 150px,#cfd9ff 0 1px,transparent 1.6px),
+    radial-gradient(circle at 58px 164px,#fff 0 .9px,transparent 1.5px),
+    radial-gradient(circle at 132px 14px,#dfe6ff 0 .9px,transparent 1.5px)}
+.jscene--night .jscene-sky::after{background-size:314px 232px;animation-delay:-2.7s;animation-duration:7s;
+  background-image:
+    radial-gradient(circle at 44px 92px,#fff 0 1.1px,transparent 1.7px),
+    radial-gradient(circle at 150px 180px,#fff 0 1.4px,transparent 2.1px),
+    radial-gradient(circle at 262px 66px,#dfe6ff 0 1.1px,transparent 1.7px),
+    radial-gradient(circle at 290px 204px,#fff 0 .9px,transparent 1.5px),
+    radial-gradient(circle at 86px 22px,#cfd9ff 0 1px,transparent 1.6px)}
+.jscene--night.jscene--rain .jscene-sky::before,.jscene--night.jscene--rain .jscene-sky::after,
+.jscene--night.jscene--storm .jscene-sky::before,.jscene--night.jscene--storm .jscene-sky::after{opacity:.25;animation:none}
+@keyframes jscene-twinkle{from{opacity:.95}to{opacity:.35}}
+
+/* ---- art ---- */
+.jscene-art{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.jscene-float{animation:jscene-float 8s ease-in-out infinite alternate}
+.jscene-float--b{animation-duration:11s;animation-delay:-4s}
+@keyframes jscene-float{from{transform:translate(-3px,1.5px)}to{transform:translate(3px,-2.5px)}}
+.jscene-glow{animation:jscene-glow 6s ease-in-out infinite alternate}
+@keyframes jscene-glow{from{opacity:.75}to{opacity:1}}
+.jscene-bolt{animation:jscene-bolt 5.2s linear infinite}
+@keyframes jscene-bolt{0%,62%{opacity:.86}64%{opacity:.25}66%{opacity:1}68%{opacity:.4}71%,100%{opacity:.86}}
+/* the whole sky lights up for a blink with the bolt */
+.jscene--storm .jscene-sky{animation:jscene-flash 5.2s linear infinite}
+@keyframes jscene-flash{0%,65%{filter:none}66%{filter:brightness(1.55)}69%,100%{filter:none}}
+
+/* ---- falling snow / rain: each <i> is a full-height rail that slides down; its ::before is the flake ---- */
+.jscene-fall{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.jscene-fall i{position:absolute;top:0;left:var(--x);width:0;height:100%;will-change:transform;
+  animation:jscene-drop var(--d) linear infinite;animation-delay:var(--t)}
+.jscene-fall i::before{content:"";position:absolute;top:0;left:0;opacity:var(--o)}
+.jscene-fall--snow i::before{width:var(--s);height:var(--s);border-radius:50%;
+  background:radial-gradient(circle at 34% 30%,#fff 0,#e6eaff 52%,#a9b4e8 100%);
+  box-shadow:0 0 6px rgba(222,230,255,.6),0 1px 2px rgba(10,14,48,.35);
+  animation:jscene-sway var(--w) ease-in-out infinite alternate}
+.jscene--day .jscene-fall--snow i::before{box-shadow:0 0 5px rgba(255,255,255,.7),0 1px 2px rgba(30,60,120,.35)}
+.jscene-fall--rain i{animation-name:jscene-rain}
+.jscene-fall--rain i::before{width:2px;height:var(--s);border-radius:2px;transform:rotate(14deg);
+  background:linear-gradient(180deg,rgba(200,214,255,0),rgba(206,220,255,.95))}
+@keyframes jscene-drop{from{transform:translate3d(0,-6%,0)}to{transform:translate3d(0,104%,0)}}
+@keyframes jscene-rain{from{transform:translate3d(18px,-10%,0)}to{transform:translate3d(-62px,106%,0)}}
+@keyframes jscene-sway{from{transform:translateX(-9px)}to{transform:translateX(9px)}}
+
+/* ---- hill and snowbank: fixed shape pinned bottom right, the hill itself runs on to the left ---- */
+.jscene-ground{position:absolute;left:0;right:0;bottom:-1px;width:100%;height:23.5%;overflow:visible;pointer-events:none}
+
+/* ---- text ---- */
+.jscene-top{position:absolute;top:0;left:0;right:0;padding:14px 16px 0;text-align:center;pointer-events:none}
+.jscene-row{display:flex;justify-content:center;align-items:baseline;gap:12px;line-height:1}
+.jscene-place{font-size:19px;font-weight:600;letter-spacing:.02em;color:rgba(236,240,255,.86);text-shadow:0 1px 2px rgba(8,12,40,.45)}
+.jscene-temp{font-size:46px;font-weight:800;letter-spacing:-.01em;color:#fff;font-variant-numeric:tabular-nums;
+  text-shadow:0 -1px 0 rgba(255,255,255,.35),0 2px 3px rgba(8,12,40,.5),0 8px 18px rgba(8,12,40,.35)}
+.jscene-line{margin-top:6px;font-size:17px;font-weight:600;line-height:1.2;color:rgba(240,243,255,.94);text-shadow:0 1px 2px rgba(8,12,40,.5)}
+.jscene--day .jscene-place,.jscene--day .jscene-line{color:#fff;text-shadow:0 1px 2px rgba(18,46,104,.6)}
+.jscene--day .jscene-temp{text-shadow:0 -1px 0 rgba(255,255,255,.4),0 2px 3px rgba(18,46,104,.55),0 8px 18px rgba(18,46,104,.3)}
+@media (min-width:600px){
+  .jscene-top{padding-top:20px}
+  .jscene-place{font-size:23px}.jscene-temp{font-size:58px}.jscene-line{font-size:20px;margin-top:8px}
+}
+
+/* ---- no motion: everything holds still, flakes and streaks sit scattered down the scene ---- */
+@media (prefers-reduced-motion:reduce){
+  .jscene *,.jscene *::before,.jscene *::after{animation:none!important}
+  .jscene-fall i{transform:translate3d(0,var(--p),0)}
+}

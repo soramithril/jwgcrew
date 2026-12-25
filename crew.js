@@ -90,7 +90,7 @@ async function loadMe() {
   ui.me = me;
   const s = ui.me.status, setup = ['loading', 'code', 'names', 'confirm', 'tablet', 'tconfirm', 'pending', 'revoked'];
   if (s === 'none') { if (!setup.slice(1, 6).includes(ui.view)) showCode(); return; }
-  if (s === 'pending') { ui.view = 'pending'; pollTimer = setTimeout(loadMe, 10000); }
+  if (s === 'pending' && (ui.view === 'loading' || ui.view === 'pending')) { ui.view = 'pending'; pollTimer = setTimeout(loadMe, 10000); }
   if (s === 'revoked') ui.view = 'revoked';
   ui.err = '';
   if (s === 'active' && tablet()) {
@@ -238,9 +238,11 @@ async function afterPunch(kind, punch) {
 const missingNote = () => ui.me.punches.find(p => p.flags.includes('outside_shop') && !p.reason && p.status === 'pending');
 
 // ---------- my hours ----------
+let hoursSeq = 0;
 async function showHours(start) {
+  const n = ++hoursSeq;
   ui.view = 'hours'; ui.err = ''; ui.weekStart = start; ui.week = null; render();
-  try { ui.week = await rpc('tc_my_week', { p_device_key: DEVICE, p_week_start: start }); } catch (e) { ui.err = e.message; }
+  try { const w = await rpc('tc_my_week', { p_device_key: DEVICE, p_week_start: start }); if (n !== hoursSeq) return; ui.week = w; } catch (e) { if (n !== hoursSeq) return; ui.err = e.message; }
   render();
 }
 
@@ -253,14 +255,18 @@ const SNOW_GROUPS = [
 ];
 
 function showSnow() {
-  ui.view = 'snow'; ui.err = ''; ui.snow = { loading: true }; ui.snowOpen = null; render();
+  ui.view = 'snow'; ui.err = ''; if (!ui.snow || !ui.snow.sites) ui.snow = { loading: true }; ui.snowOpen = null; render();
   loadSnow();
   if (ui.snowMap) loadLive();
 }
 
+let snowSeq = 0;
 async function loadSnow() {
+  const n = ++snowSeq;
   try {
-    ui.snow = (await rpc(tablet() ? 'tc_truck_snow' : 'tc_snow_list', { p_device_key: DEVICE })) || { none: true };
+    const got = (await rpc(tablet() ? 'tc_truck_snow' : 'tc_snow_list', { p_device_key: DEVICE })) || { none: true };
+    if (n !== snowSeq) return;
+    ui.snow = got;
     if (!ui.snowShow) ui.snowShow = ui.snow.my_steps && ui.snow.my_steps.length ? 'mine' : 'all'; // with a truck, start on what's left for you
     ui.err = '';
   } catch (e) { ui.err = e.message; }
@@ -270,7 +276,7 @@ async function loadSnow() {
 // Tick or untick one step at a site. The server only lets you tick the step your truck does.
 async function markStep(id, step, on) {
   ui.err = ''; ui.busy = 'Saving…'; render();
-  try { ui.snow = await rpc(tablet() ? 'tc_truck_mark' : 'tc_snow_mark', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); if (on) ui.pop = id + step; } catch (e) { ui.err = e.message; }
+  try { const got = await rpc(tablet() ? 'tc_truck_mark' : 'tc_snow_mark', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); ++snowSeq; ui.snow = got; ui.markAt = Date.now(); if (on) ui.pop = id + step; } catch (e) { ui.err = e.message; }
   ui.busy = ''; render(); ui.pop = null;
 }
 
@@ -284,7 +290,7 @@ const MAPLIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl
 const C = { need: '#ea580c', done: '#1f8a4c', todo: '#9aa6a0', truck: '#1f2f3c', me: '#2563eb' };
 const DONE_WORD = { plow: 'Plowed', walk: 'Walks done', salt: 'Salted' };
 const YARD_PT = [44.40399, -79.69155], YARD_M = 250, STALE_MIN = 120, GONE_H = 12;
-const geo = { map: null, el: null, ready: false, fitted: false, loading: null, got: 0, sel: null, undo: null, night: false, lock: null };
+const geo = { map: null, el: null, ready: false, fitted: false, loading: null, got: 0, sel: null, undo: null, night: false, lock: null, route: null };
 const metres = (a, b) => {
   const r = Math.PI / 180, dLat = (b[0] - a[0]) * r, dLon = (b[1] - a[1]) * r;
   const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLon / 2) ** 2;
@@ -303,13 +309,14 @@ function loadMapLib() {
 async function keepAwake() {
   const want = ui.view === 'snow' && ui.snowMap && document.visibilityState === 'visible';
   if (!navigator.wakeLock || !!geo.lock === want) return;
-  if (!want) { geo.lock.release().catch(() => {}); geo.lock = null; return; }
+  if (!want) { const l = geo.lock; geo.lock = null; if (l && l.release) l.release().catch(() => {}); return; }
   try { geo.lock = await navigator.wakeLock.request('screen'); geo.lock.addEventListener('release', () => { geo.lock = null; }); } catch (e) { geo.lock = null; }
 }
 
 async function showMap(on) {
-  ui.snowMap = on; ui.err = ''; geo.sel = null; render();
+  ui.snowMap = on; ui.err = ''; geo.sel = null; geo.route = null; render();
   if (!on) return;
+  if (window.JWGRoute) JWGRoute.load().catch(() => {}); // the road map for Directions, ready before the first tap
   try { await loadMapLib(); await loadLive(); } catch (e) { ui.err = e.message; render(); }
 }
 
@@ -350,9 +357,9 @@ function geojson(d) {
     state: x.left.length ? 'need' : x.mineDone || x.s.done_at ? 'done' : 'todo' }));
   const yard = d.trucks.filter(x => x.yard && !x.me);
   const trucks = d.trucks.filter(x => !x.yard || x.me).map(x => f([x.t.lat, x.t.lng], {
-    id: x.t.id, me: x.me, stale: x.stale, driving: !!x.t.driving, bearing: x.t.bearing || 0,
+    id: x.t.id, me: x.me, stale: x.stale, driving: !!x.t.driving && !x.stale, bearing: x.t.bearing || 0,
     label: x.me ? 'You' : `${x.t.name}${x.stale ? ` · ${seenAt(x.t.at)}` : ''}` }));
-  if (yard.length) trucks.push(f(YARD_PT, { id: 'yard', yard: true, label: `${yard.length} at the yard`, count: String(yard.length) }));
+  if (yard.length) trucks.unshift(f(YARD_PT, { id: 'yard', yard: true, label: `${yard.length} at the yard`, count: String(yard.length) }));
   return { sites: { type: 'FeatureCollection', features: sites }, trucks: { type: 'FeatureCollection', features: trucks } };
 }
 
@@ -376,6 +383,11 @@ async function buildLayers() {
   for (const k in pics) if (!m.hasImage(k)) m.addImage(k, pics[k], { pixelRatio: 2 });
   m.addSource('sites', { type: 'geojson', data: d.sites });
   m.addSource('trucks', { type: 'geojson', data: d.trucks });
+  // The Directions line: under every pin, bright and thick, with a dark edge so it reads on any street colour.
+  m.addSource('route', { type: 'geojson', data: routeGeo(null) });
+  const rl = { 'line-cap': 'round', 'line-join': 'round' }, rw = k => ['interpolate', ['linear'], ['zoom'], 10, 4 * k, 15, 8 * k, 18, 13 * k];
+  m.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: rl, paint: { 'line-color': N ? '#02060f' : '#0b2a66', 'line-width': rw(1.7) } });
+  m.addLayer({ id: 'route', type: 'line', source: 'route', layout: rl, paint: { 'line-color': N ? '#4fd8ff' : '#2f9bff', 'line-width': rw(1) } });
   const big = innerWidth >= 700; // truck tablets: bigger labels
   const z = (a, b) => ['interpolate', ['linear'], ['zoom'], 10, a, 15, b];
   m.addLayer({ id: 'site-sel', type: 'circle', source: 'sites', filter: ['==', ['get', 'id'], ''],
@@ -402,7 +414,7 @@ async function buildLayers() {
   // when it fits; the rest once you zoom in.
   m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites',
     filter: ['any', ['==', ['get', 'state'], 'need'], ['>=', ['zoom'], 13.5]],
-    layout: { 'text-field': ['get', 'name'], 'text-font': bold, 'text-size': big ? 20 : 15, 'text-anchor': 'top', 'text-offset': [0, 1.1], 'text-max-width': 10, 'text-optional': true },
+    layout: { 'text-field': ['get', 'name'], 'text-font': bold, 'text-size': big ? 20 : 15, 'text-anchor': 'top', 'text-offset': [0, 1.9], 'text-max-width': 10, 'text-optional': true },
     paint: { 'text-color': N ? ['match', ['get', 'state'], 'need', '#ffb784', 'done', '#8fe0ae', '#b9c6be'] : ['match', ['get', 'state'], 'need', '#7a2e05', 'done', '#14532d', '#3d4a43'], 'text-halo-color': halo, 'text-halo-width': 2 } });
   m.addLayer({ id: 'truck-me-ring', type: 'circle', source: 'trucks', filter: ['==', ['get', 'me'], true],
     paint: { 'circle-radius': 24, 'circle-color': C.me, 'circle-opacity': .18 } });
@@ -474,7 +486,7 @@ function placeMap() {
     geo.map.setStyle('https://tiles.openfreemap.org/styles/liberty', { transformStyle: (_, s) => streetStyle(s, geo.night) });
     geo.map.dragRotate.disable(); geo.map.touchZoomRotate.disableRotation(); geo.map.keyboard.disableRotation();
     geo.map.once('load', async () => {
-      geo.el.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show'); // credits behind the (i)
+      { const cs = geo.el.querySelector('.maplibregl-compact-show'); if (cs) cs.classList.remove('maplibregl-compact-show'); } // credits behind the (i)
       await buildLayers(); drawMap();
     });
   } else { slot.appendChild(geo.el); geo.map.resize(); drawMap(); }
@@ -486,7 +498,8 @@ function drawMap() {
   geo.map.getSource('sites').setData(g.sites);
   glideTrucks(g.trucks);
   geo.map.setFilter('site-sel', ['==', ['get', 'id'], card ? card.s.id : '']);
-  if (!geo.fitted) { geo.fitted = true; fitMap(d, true); }
+  geo.map.getSource('route').setData(routeGeo(routeFor(d, card)));
+  if (!geo.fitted && !(ui.snow && ui.snow.loading)) { geo.fitted = true; fitMap(d, true); }
 }
 
 // Trucks glide from where the map last drew them to where they are now (about 2 seconds). A jump of more than
@@ -529,31 +542,53 @@ const fShort = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric'
 const seenAt = d => Date.now() - new Date(d) < 6 * 864e5 ? dayTime(d) : fShort.format(new Date(d)); // Thu 11:18 am, or Oct 22
 const directions = ll => `https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}&travelmode=driving`;
 
+// Directions drawn on our own map (route.js, Barrie roads kept on the phone). geo.route = { id, from, line, metres, minutes }.
+const routeGeo = r => ({ type: 'FeatureCollection', features: r ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.line } }] : [] });
+function findRoute(d, c) {
+  if (!d.me || !c || !window.JWGRoute || !JWGRoute.ready) return null;
+  const from = [d.me.t.lat, d.me.t.lng], r = JWGRoute.route(from, c.ll);
+  return r && r.line.length > 1 ? { id: c.s.id, from, line: r.line, metres: r.metres, minutes: r.minutes } : null;
+}
+// The route for the card on screen, or nothing. It goes away when the card closes or shows another site, and follows the truck as it moves.
+function routeFor(d, c) {
+  const r = geo.route; if (!r) return null;
+  if (!c || c.s.id !== r.id || !d.me) return (geo.route = null);
+  if (metres(r.from, [d.me.t.lat, d.me.t.lng]) > 40) geo.route = findRoute(d, c) || r;
+  return geo.route;
+}
+const routeText = r => `${r.metres < 950 ? Math.max(100, Math.round(r.metres / 100) * 100) + ' m' : (r.metres / 1000).toFixed(1) + ' km'}, about ${Math.max(1, Math.round(r.minutes))} min`;
+function fitRoute(r) {
+  const xs = r.line.map(p => p[0]), ys = r.line.map(p => p[1]);
+  geo.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 80, bottom: 50, left: 60, right: 60 }, maxZoom: 16, duration: 600 });
+}
+
 const mapToggle = () => `<div class="seg"><button class="${ui.snowMap ? '' : 'on'}" data-act="snow-map" data-v="">List</button><button class="${ui.snowMap ? 'on' : ''}" data-act="snow-map" data-v="1">Map</button></div>`;
 
 // The card at the bottom: one thing at a time, in big type, with big buttons.
 function mapCard(d) {
-  if (ui.err) return `<div class="mc bad" role="alert">${esc(ui.err)}</div>`;
+  const err = ui.err ? `<p class="mc-err" role="alert">${esc(ui.err)}</p>` : '';
   const calm = geo.undo && Date.now() - geo.undo.at < 2500; // just ticked one: the next card's button waits a moment, so a double tap can't tick it
   const sel = geo.sel || {};
   if (sel.truck || sel.yard) {
     const t = sel.truck && d.L.trucks.find(x => x.id === sel.truck);
+    if (sel.truck && !t) { geo.sel = null; return mapCard(d); }
     const yard = sel.yard ? d.trucks.filter(x => x.yard && !x.me).map(x => x.t.name) : null;
-    return `<div class="mc"><button class="mc-x" data-act="map-close" aria-label="Close">Close</button>${yard
+    return `<div class="mc">${err}<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>${yard
       ? `<div class="mc-kick">At the yard</div><div class="mc-name">${yard.length} trucks parked</div><p class="mc-line">${esc(yard.join(', '))}</p>`
       : `<div class="mc-kick">${JOB[t.does]} truck</div><div class="mc-name">${esc(t.name)}</div>
         <p class="mc-line">${t.driving ? `Driving, ${Math.round(t.speed)} km/h` : 'Parked'} · GPS ${mins(t.at) < 2 ? 'just now' : seenAt(t.at)}</p>`}</div>`;
   }
   const c = cardSite(d);
   if (c) {
-    const s = c.s, dist = d.me ? km(metres([d.me.t.lat, d.me.t.lng], c.ll)) : '';
+    const s = c.s, dist = d.me ? km(metres([d.me.t.lat, d.me.t.lng], c.ll)) : '', rt = routeFor(d, c);
     const status = STEPS.filter(([k]) => s.steps[k].need).map(([k, n]) => `<span class="${s.steps[k].at ? 'y' : ''}">${n}: <b>${s.steps[k].at ? time(s.steps[k].at) : s.steps[k].gps ? `not confirmed · ${esc(s.steps[k].gps.truck)} here ${time(s.steps[k].gps.at)}` : 'not yet'}</b></span>`).join('');
     const doneBtns = c.left.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
-    return `<div class="mc">${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
-      <div class="mc-kick">${c.next ? 'Next for you' : c.left.length ? 'Needs you' : s.done_at ? 'Done' : 'Site'}${dist ? ` · ${dist} away` : ''}</div>
+    return `<div class="mc">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
+      <div class="mc-kick">${c.next ? 'Next for you' : c.left.length ? 'Needs you' : s.done_at ? 'Done' : 'Site'}${rt ? ` · ${routeText(rt)} by road` : dist ? ` · ${dist} away` : ''}</div>
       <div class="mc-name">${esc(s.name)}</div>
       <div class="mc-steps">${status}</div>
-      <div class="mc-btns"><a class="btn ghost mc-go" href="${directions(c.ll)}" target="_blank" rel="noopener">Directions</a>${doneBtns}</div></div>`;
+      <div class="mc-btns"><a class="btn ghost mc-go" data-act="map-route" href="${directions(c.ll)}" target="_blank" rel="noopener">Directions</a>${doneBtns}</div>
+      ${rt ? `<a class="mc-gm" href="${directions(c.ll)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ''}</div>`;
   }
   const msg = !d.S ? 'No snow run right now. The map shows where the trucks are.'
     : !d.S.callout ? 'No snow run right now. Tap a site to get directions.'
@@ -639,9 +674,32 @@ async function turnOnPush() {
 }
 
 // ---------- screens ----------
-const plain = () => localStorage.getItem('jwgcrew.plain') === '1'; // the look without the mascots
-const fel = (name, cls = '') => plain() ? '' : `<img class="fel ${cls}" src="fellows/${name}.webp" alt="">`;
-const lookBtn = () => `<button class="lookbtn" data-act="look">${plain() ? 'Show the mascots' : 'Hide the mascots'}</button>`;
+// Three looks, kept on the phone in 'jwgcrew.plain': '' = the sculpted pictures (app/art), 'toon' = the cartoon mascots, '1' = no pictures.
+const lookNow = () => { const v = localStorage.getItem('jwgcrew.plain'); return v === '1' || v === 'toon' ? v : ''; };
+const plain = () => lookNow() === '1';
+// Each mascot's closest sculpted picture. '' = there is none, so that spot stays empty.
+const timeoffView = () => ui.view.startsWith('timeoff') ? 'calendar' : '';
+const ART = { shop: 'yard', 'bay-door': 'yard', truck: 'yard', 'jwg-truck': 'plow', wheel: 'plow', gauge: 'clock', pin: 'pin', sticker: 'check', 'clock-checks-watch': 'check',
+  snowball: 'snow', salt: 'salt', 'envelope-wave': timeoffView, 'envelope-list': timeoffView, computer: '', 'yard-gate': '' };
+const fel = (name, cls = '') => {
+  const look = lookNow(); if (look === '1') return '';
+  if (look === 'toon') return `<img class="fel ${cls}" src="fellows/${name}.webp" alt="">`;
+  const a = typeof ART[name] === 'function' ? ART[name]() : ART[name];
+  return a ? `<img class="fel art ${cls}" src="art/${a}.svg" alt="">` : '';
+};
+const lookBtn = () => `<div class="lookpick" role="group" aria-label="Pictures"><span>Pictures</span>${[['', 'New'], ['toon', 'Cartoons'], ['1', 'None']].map(([v, n]) =>
+  `<button class="${lookNow() === v ? 'on' : ''}" data-act="look" data-v="${v}" aria-pressed="${lookNow() === v}">${n}</button>`).join('')}</div>`;
+
+// The weather picture at the top of the Clock screen (scene.js). Real Barrie weather when it loads; without it, just the sky.
+let wx = null, wxAt = 0;
+function loadWx() {
+  if (!window.JWGScene) return;
+  JWGScene.loadWeather().then(w => {
+    if (w) { wx = w; wxAt = Date.now(); } else if (Date.now() - wxAt > 3600000) wx = null; // an hour without news: stop showing old weather
+    if (ui.view === 'home' && !ui.busy) render();
+  }).catch(() => {});
+}
+const sceneTop = () => { try { return window.JWGScene ? `<div class="clockscene">${JWGScene.html({ night: isNight(), weather: wx })}</div>` : ''; } catch (e) { return ''; } };
 const hero = (name, tone, kick, title, sub = '') =>
   `<div class="hero ${tone}"><div class="htxt">${kick ? `<div class="kick">${kick}</div>` : ''}<h2>${title}</h2>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${fel(name)}</div>`;
 // The clock is one ring. frac (0 to 1) is how much of it is lit; ms shows as the time in the middle, or `big` as plain words.
@@ -720,7 +778,7 @@ const who = () => tablet() ? esc(ui.me.truck.name) : esc(ui.me.crew.name);
 
 const SCREENS = {
   old: () => hero('yard-gate', 'orange', 'Sorry', 'This phone is too old', 'The time clock needs a newer phone or a software update.') + `
-    <p class="muted">See Barb. She can enter your hours, or you can use a truck tablet.</p>${SP()}${foot('')}`,
+    <p class="muted">See Barb. She can enter your hours.</p>${SP()}${foot('')}`,
 
   loading: () => `<div class="wait">${ui.err ? '' : '<div class="spin"></div><h2>Loading…</h2>'}</div>${SP()}${foot(ui.err ? btn('reload', 'Try again') : '')}`,
 
@@ -773,7 +831,7 @@ const SCREENS = {
       const since = new Date(me.shift.clock_in);
       const t = me.today, worked = now - since - me.shift.break_min * 60000;
       const len = t && t.end ? ((Number(t.end.slice(0, 2)) * 60 + Number(t.end.slice(3, 5)) - Number(t.start.slice(0, 2)) * 60 - Number(t.start.slice(3, 5)) + 1440) % 1440) * 60000 : 8 * 3600000;
-      return ringHero({ name: 'wheel', tone: 'green', kick: 'On the clock', ms: worked, sub: `Since ${dayTime(since)}`, frac: worked / len, live: true, note: 'Lunch is paid' }) + noteCard + `
+      return sceneTop() + ringHero({ name: 'wheel', tone: 'green', kick: 'On the clock', ms: worked, sub: `Since ${dayTime(since)}`, frac: worked / len, live: true, note: 'Lunch is paid' }) + noteCard + `
         <div class="card">${row("Today's shift", shiftText(me.today))}${row('Truck', esc(truckName()))}${row('This week so far', hrs(me.week_hours))}
           ${me.shift.truck_back ? `<p class="muted">Truck back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
         ${btn('switch-truck', 'Switch truck', 'ghost sm')}
@@ -782,8 +840,8 @@ const SCREENS = {
         ${SP()}${foot(btn('clock_out', 'Clock out', 'red'), 'clock')}`;
     }
     if (me.state === 'break') {
-      const b = new Date(me.punches.find(p => p.kind === 'break_start').at);
-      return ringHero({ name: 'gauge', tone: 'orange', kick: 'Unpaid break', ms: now - b, sub: `Since ${time(b)}`, frac: (now - b) / 3600000, live: true, note: 'This time is not paid.' }) + noteCard + `
+      const bs = me.punches.find(p => p.kind === 'break_start' && p.status !== 'rejected'); const b = new Date(bs ? bs.at : me.shift.clock_in);
+      return sceneTop() + ringHero({ name: 'gauge', tone: 'orange', kick: 'Unpaid break', ms: now - b, sub: `Since ${time(b)}`, frac: (now - b) / 3600000, live: true, note: 'This time is not paid.' }) + noteCard + `
         <div class="card"><p>Lunch is paid, so most days you never use this. It's only for a slow day when the office says to take an unpaid break.</p></div>
         ${btn('clock_out', 'Clock out', 'red sm')}
         ${SP()}${foot(btn('break_end', 'End break, back to work'), 'clock')}`;
@@ -792,12 +850,12 @@ const SCREENS = {
     if (t && now < opens && !me.callout) { // a call-out opens the clock, so no early stop then
       const [h, m] = t.start.split(':').map(Number), [oh, om] = fHm.format(opens).split(':').map(Number);
       const early = ((h * 60 + m) - (oh * 60 + om) + 1440) % 1440; // a midnight start opens the evening before
-      return ringHero({ name: 'gauge', tone: 'slate', kick: `${greet()}, ${esc(first())}`, big: `Opens ${time(opens)}`, sub: `Shift starts ${hm(t.start)}`, note: `You can clock in ${early} minutes before your shift.` }) + noteCard + `
+      return sceneTop() + ringHero({ name: 'gauge', tone: 'slate', kick: `${greet()}, ${esc(first())}`, big: `Opens ${time(opens)}`, sub: `Shift starts ${hm(t.start)}`, note: `You can clock in ${early} minutes before your shift.` }) + noteCard + `
         <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
         ${installCard()}${pushCard()}${SP()}${foot(btn('', `Opens at ${time(opens)}`, 'off', true), 'clock')}`;
     }
     const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'truck';
-    return ringHero({ name: look, tone: 'green', kick: `${greet()}, ${esc(first())}`, big: 'Ready', sub: t ? `Shift starts ${hm(t.start)}` : 'when you are',
+    return sceneTop() + ringHero({ name: look, tone: 'green', kick: `${greet()}, ${esc(first())}`, big: 'Ready', sub: t ? `Shift starts ${hm(t.start)}` : 'when you are',
       note: t || c ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in." }) + noteCard + calloutCard() + `
       <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
       ${punches}${installCard()}${pushCard()}${lookBtn()}${SP()}${foot(btn('clock_in', 'Clock in'), 'clock')}`;
@@ -905,7 +963,7 @@ const SCREENS = {
     const done = sites.filter(s => s.done_at).length, allDone = sites.length > 0 && done === sites.length;
     const left = s => STEPS.some(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at);
     const ready = s => s.steps.salt.need && !s.steps.salt.at && (!s.steps.plow.need || s.steps.plow.at);
-    const showing = ui.snowShow === 'mine' && !mine.length ? 'all' : ui.snowShow;
+    const showing = idle || (ui.snowShow === 'mine' && !mine.length) ? 'all' : ui.snowShow;
     const forMe = s => STEPS.some(([k]) => mine.includes(k) && s.steps[k].need); // every site that needs your step, done or not
     const show = { all: () => true, mine: forMe, ready, done: s => s.done_at }[showing] || (() => true);
     const bars = STEPS.map(([k, name]) => {
@@ -935,7 +993,7 @@ const SCREENS = {
             v.counts || v.open ? '' : ' <span class="muted">(too short to count)</span>'}</div>`;
         }).join('')}${STEPS.filter(([k]) => s.steps[k].mark).map(([k, label]) => `<div><b>${label}</b> · ticked by ${esc(s.steps[k].mark.by)} at ${time(s.steps[k].mark.at)}</div>`).join('')}${
           !s.visits && !STEPS.some(([k]) => s.steps[k].mark) ? '<div class="muted">No truck has stopped here yet.</div>' : ''}</div>`;
-        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}"><button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${note}</button><div class="sn-steps">${cells}</div>${detail}</div>`;
+        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}"><button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color};--gc:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${note}</button><div class="sn-steps">${cells}</div>${detail}</div>`;
       }).join('');
       return rows ? `<div class="sn-group"><div class="sn-gh"><span class="sn-dot" style="background:${color}"></span>${esc(name)}<span class="muted">${idle ? gs.length : `${gs.filter(s => s.done_at).length} of ${gs.length}`}</span></div>${rows}</div>` : '';
     }).join('');
@@ -943,10 +1001,10 @@ const SCREENS = {
     const who = idle ? 'No run on right now. The list starts by itself when a salt truck leaves the yard at night, or when the office calls a run.'
       : ended ? 'This run is over. A new one starts by itself when a salt truck leaves the yard.'
       : allDone ? 'Every site is done.'
-      : can ? `You're in ${esc(L.my_truck)}. You can tick ${can}.` : 'Ticks itself from the trucks. Clock in with your truck to tick your own step.';
+      : can ? `You're in ${esc(L.my_truck)}. You can tick ${can}.` : 'A step is done only when its driver taps it. Clock in with your truck to tick yours.';
     const head = `<div class="hero sky"><div class="htxt"><div class="kick">${idle ? 'Snow sites' : ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${idle ? `${sites.length} sites` : `${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}`}</h2>
         <div class="sub">${who}</div></div>${fel(allDone ? 'sticker' : saltRun ? 'salt' : 'snowball')}</div>`;
-    return head + `${mapToggle()}
+    return head + `${ui.err ? `<div class="card bad" role="alert">${esc(ui.err)}</div>` : ""}${mapToggle()}
       ${idle ? '' : `<div class="card sn-sums">${bars}</div>
       <div class="chips sm">${mine.length ? chip('mine', `My sites (${sites.filter(left).length} left)`) : ''}${chip('all', `All (${sites.length})`)}${chip('ready', `Ready to salt (${sites.filter(ready).length})`)}${chip('done', `Done (${done})`)}</div>`}
       ${groups || '<div class="card good ctr">Nothing here.</div>'}
@@ -995,7 +1053,8 @@ let shown = '', shownAt = 0, enterKey = '';
 function render() {
   const night = isNight(), root = document.documentElement;
   root.classList.toggle('night', night);
-  document.querySelector('meta[name="theme-color"]').content = night ? '#06080a' : '#eef1f4';
+  root.classList.toggle('snowy', !!ui.me && ui.me.status === 'active' && snowSeason()); // falling snow in the season (look3d.css), truck tablets too
+  document.querySelector('meta[name="theme-color"]').content = night ? '#0d1130' : '#dfe9f8';
   const st = ui.me && ui.me.state, snowOn = ui.view === 'snow' && ui.snow && ui.snow.callout && !ui.snow.callout.closed_at;
   root.dataset.mood = snowOn ? 'snow' : st === 'on' ? 'on' : st === 'break' ? 'break' : ''; // colours the slow light behind the screen
   const phone = ui.me && ui.me.office_phone;
@@ -1008,7 +1067,7 @@ function render() {
   app.classList.toggle('enter', enter);
   app.innerHTML = top + SCREENS[ui.view]();
   if (enter) {
-    const p = app.querySelector('.pill'); if (p) pillAt = p.style.getPropertyValue('--i');
+    const p = app.querySelector('.tabs .pill'); if (p) pillAt = p.style.getPropertyValue('--i');
     if (!CALM.matches) app.querySelectorAll('[data-count]').forEach(countUp);
   }
   if (ui.busy) document.querySelectorAll('#app button').forEach(b => { b.disabled = true; });
@@ -1020,7 +1079,7 @@ function render() {
 // ---------- taps ----------
 const ACTS = {
   pick: el => { ui.pick = ui.names[el.dataset.i]; ui.view = 'confirm'; ui.err = ''; render(); },
-  names: () => { ui.err = ''; if (ui.names.length) { ui.view = 'names'; render(); } else showCode(); },
+  names: () => { ui.err = ''; clearTimeout(pollTimer); ++meSeq; if (ui.names.length) { ui.view = 'names'; render(); } else showCode(); },
   'code-send': () => sendCode(),
   tablet: () => { ui.err = ''; ui.view = 'tablet'; render(); },
   tpick: el => { ui.tpick = ui.setupTrucks[el.dataset.i]; ui.view = 'tconfirm'; ui.err = ''; render(); },
@@ -1055,8 +1114,14 @@ const ACTS = {
     await markStep(id, step, true);
     if (!ui.err) { geo.undo = { id, step, name: s.name, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; render(); setTimeout(render, 2600); }
   },
-  'map-undo': async () => { const u = geo.undo; geo.undo = null; await markStep(u.id, u.step, false); },
-  'map-close': () => { geo.sel = null; render(); },
+  'map-undo': async () => { const u = geo.undo; if (!u) return; geo.undo = null; await markStep(u.id, u.step, false); if (ui.err) { geo.undo = { ...u, until: Date.now() + 20000 }; render(); } },
+  'map-close': () => { geo.sel = null; geo.route = null; render(); },
+  // Directions: draw the way there on our own map. No truck spot, or no way found: the link opens Google Maps, as before.
+  'map-route': (el, e) => {
+    const d = mapData(), c = cardSite(d), r = geo.ready ? findRoute(d, c) : null;
+    if (!r) return;
+    e.preventDefault(); geo.route = r; if (c.next) geo.sel = { site: c.s.id }; render(); fitRoute(r);
+  },
   'map-me': () => {
     const d = mapData(), c = cardSite(d); if (!d.me) return;
     const pts = [[d.me.t.lng, d.me.t.lat], ...(c ? [[c.ll[1], c.ll[0]]] : [])];
@@ -1066,8 +1131,8 @@ const ACTS = {
   'map-all': () => fitMap(mapData(), false),
   'snow-show': el => { ui.snowShow = el.dataset.v; render(); },
   'snow-open': el => { ui.snowOpen = ui.snowOpen === el.dataset.id ? null : el.dataset.id; render(); },
-  look: () => { localStorage.setItem('jwgcrew.plain', plain() ? '' : '1'); render(); },
-  mark: el => markStep(el.dataset.id, el.dataset.step, !!el.dataset.on),
+  look: el => { localStorage.setItem('jwgcrew.plain', el.dataset.v || ''); render(); },
+  mark: el => { if (Date.now() - (ui.markAt || 0) < 2500) return; markStep(el.dataset.id, el.dataset.step, !!el.dataset.on); },
   'tab-timeoff': () => { ui.err = ''; ui.view = 'timeoff'; render(); loadMe(); },
   'to-new': () => newTimeoff(),
   'to-kind': el => { ui.to.kind = el.dataset.id; render(); },
@@ -1081,7 +1146,7 @@ document.addEventListener('click', e => {
   if (!el || el.disabled || !ACTS[el.dataset.act]) return;
   // A new screen ignores taps for a moment, so a double tap can't press the button that just appeared under the finger.
   if (Date.now() - shownAt < 600) return;
-  ACTS[el.dataset.act](el);
+  ACTS[el.dataset.act](el, e);
 });
 function onField(e) {
   const id = e.target.id, v = e.target.value;
@@ -1108,6 +1173,7 @@ document.addEventListener('change', onField);
 // Keep the timers moving; refresh when the phone comes back to the app. The snow list reloads every minute while open.
 setInterval(() => { if (['home', 'snow'].includes(ui.view) && !ui.busy) render(); }, 15000);
 setInterval(() => { if (ui.view === 'snow' && !ui.busy) loadSnow(); }, 60000);
+setInterval(loadWx, 960000); // the weather picture: every 15 minutes
 // Live: every 30 s. Resting: every 2 minutes (the spots only change every 5 anyway), which also notices when it goes live.
 setInterval(() => {
   if (ui.view !== 'snow' || !ui.snowMap || document.visibilityState !== 'visible' || ui.busy) return;
@@ -1123,6 +1189,7 @@ document.addEventListener('visibilitychange', () => {
   checkUpdate(); // the Home Screen app resumes, so look for a new version
   if (ui.view === 'done') ui.view = 'home';
   if (['home', 'pending', 'timeoff'].includes(ui.view)) loadMe();
+  if (ui.view === 'home' && Date.now() - wxAt > 900000) loadWx();
   if (ui.view === 'snow') loadSnow();
   if (ui.view === 'snow' && ui.snowMap) loadLive();
 });
@@ -1142,6 +1209,7 @@ if (OLD_PHONE) {
   navigator.serviceWorker.register('sw.js');
   render();
   loadMe();
+  loadWx();
 }
 
 // ---------- light snowfall behind the screen while a run is on (off when the phone asks for less motion) ----------

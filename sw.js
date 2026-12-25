@@ -2,9 +2,10 @@
 // Only the files below are handled. Everything else (Supabase RPCs, /admin/) goes straight to the network.
 // Shell files come from the network first (checked fresh, past the browser's own cache), and from the phone's copy only when
 // there's no signal. So an update shows up the next time the app loads, not two opens later.
-const CACHE = 'jwgcrew-v18';
+const CACHE = 'jwgcrew-v19';
 const SHELL = [
-  './', 'index.html', 'crew.css', 'crew.js', 'config.js', 'manifest.webmanifest',
+  './', 'index.html', 'crew.css', 'look3d.css', 'scene.css', 'crew.js', 'scene.js', 'route.js', 'roads.json', 'config.js', 'manifest.webmanifest',
+  'art/yard.svg', 'art/plow.svg', 'art/salt.svg', 'art/tractor.svg', 'art/clock.svg', 'art/calendar.svg', 'art/pin.svg', 'art/check.svg', 'art/snow.svg', 'art/bin.svg',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',
   'fellows/shop.webp', 'fellows/gauge.webp', 'fellows/wheel.webp', 'fellows/pin.webp', 'fellows/envelope-list.webp',
   'fellows/envelope-wave.webp', 'fellows/computer.webp', 'fellows/sticker.webp', 'fellows/yard-gate.webp',
@@ -27,7 +28,7 @@ self.addEventListener('fetch', e => {
   // Weak signal: after 4 seconds of waiting, open from the phone's copy instead of hanging. The fresh copy is still saved when it lands.
   e.respondWith(caches.open(CACHE).then(async c => {
     const hit = await c.match(url);
-    const fresh = fetch(url, { cache: 'no-cache' }).then(r => { if (r.ok) c.put(url, r.clone()); return r; });
+    const fresh = fetch(url, { cache: 'no-cache' }).then(r => { if (r.ok) { c.put(url, r.clone()); return r; } return hit || r; });
     if (!hit) return fresh;
     return Promise.race([fresh, new Promise(ok => setTimeout(() => ok(hit), 4000))]).catch(() => hit);
   }));

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<defs>
+<linearGradient id="b-body" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9b6ff"/><stop offset=".45" stop-color="#6473e2"/><stop offset="1" stop-color="#2f3894"/></linearGradient>
+<linearGradient id="b-rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#dfe4ff"/><stop offset="1" stop-color="#7584ee"/></linearGradient>
+<linearGradient id="b-wood" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f3c892"/><stop offset="1" stop-color="#b9773f"/></linearGradient>
+<linearGradient id="b-box" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7dcae"/><stop offset="1" stop-color="#c48a52"/></linearGradient>
+<radialGradient id="b-tyre" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#555c9a"/><stop offset="1" stop-color="#12153a"/></radialGradient>
+<radialGradient id="b-hub" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#8e98e2"/></radialGradient>
+<linearGradient id="b-sheen" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity=".3"/><stop offset=".4" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+<filter id="b-sh" x="-25%" y="-25%" width="150%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/><feOffset dx="2" dy="5"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="b-bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+</defs>
+<ellipse cx="102" cy="176" rx="76" ry="8" fill="#060822" opacity=".4" filter="url(#b-bl)"/>
+<g filter="url(#b-sh)">
+<rect x="50" y="24" width="13" height="64" rx="3" fill="url(#b-wood)" transform="rotate(-16 56 56)"/>
+<rect x="66" y="34" width="11" height="54" rx="3" fill="url(#b-wood)" transform="rotate(9 71 60)"/>
+<rect x="84" y="40" width="42" height="44" rx="6" fill="url(#b-box)"/>
+<path d="M105 40V84" stroke="#a86f3c" stroke-width="5" opacity=".55"/>
+<circle cx="146" cy="60" r="20" fill="url(#b-tyre)"/>
+<circle cx="146" cy="60" r="9" fill="url(#b-hub)"/>
+</g>
+<path d="M88 43.500H122" stroke="#ffffff" stroke-width="2.500" stroke-linecap="round" opacity=".6"/>
+<g filter="url(#b-sh)">
+<circle cx="56" cy="162" r="9" fill="url(#b-tyre)"/>
+<circle cx="144" cy="162" r="9" fill="url(#b-tyre)"/>
+<path d="M30 82H170L158 154H42Z" fill="url(#b-body)" stroke="url(#b-body)" stroke-width="8" stroke-linejoin="round"/>
+<path d="M62 86L67 152M100 86V152M138 86L133 152" stroke="#262d80" stroke-width="5" stroke-linecap="round" opacity=".5"/>
+<path d="M65.500 86L70.500 152M103.500 86V152M141.500 86L136.500 152" stroke="#ffffff" stroke-width="1.800" stroke-linecap="round" opacity=".3"/>
+<path d="M30 82H170L158 154H42Z" fill="url(#b-sheen)"/>
+<rect x="18" y="70" width="164" height="16" rx="8" fill="url(#b-rim)"/>
+</g>
+<path d="M26 74H174" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity=".75"/>
+<circle cx="56" cy="162" r="3.500" fill="#c9d0fb"/>
+<circle cx="144" cy="162" r="3.500" fill="#c9d0fb"/>
+</svg>

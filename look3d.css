@@ -1,0 +1,337 @@
+/* JWG Crew: the sculpted night look. Loads AFTER crew.css and only changes surfaces: colour, depth, light.
+   Sizes and layout stay in crew.css, apart from a few tap targets and font sizes raised for tired eyes.
+   Night (html.night) is the main mode: a deep night-blue scene, raised clay cards, round embossed keys,
+   and a pale lilac-white sheet (the .foot) rising from the bottom. Day is the same shapes in frosty blue-white.
+   Every surface is built from the same few variables:
+     --face      a raised card's gradient            --well      a recessed (pressed-in) fill
+     --key1/2/3  a key's top, bottom and side edge   --raise / --raise-sm / --press   the three shadows
+   The .foot redefines them, so anything placed on the sheet turns into its light version by itself. */
+
+/* ---------- 1. colours and shadows ---------- */
+:root{
+  --bg:#dfe9f8;--bg2:#c9d6ef;--card:#f4f8ff;--edge:rgba(255,255,255,.95);--ink:#131a3c;--mute:#414a76;--line:rgba(19,26,60,.15);--soft:rgba(60,80,140,.12);
+  --g:#131a3c;--go:#086c3d;--stop:#b3241b;--warn:#a04104;--on:#fff;--ghost:rgba(19,26,60,.08);
+  --ok-bg:#d3f1e1;--ok-ink:#0a5130;--org-bg:#ffe4ce;--org-ink:#712e05;--bad-bg:#fddcd9;--bad-ink:#871d17;--g-bg:#dbe3f5;--g-ink:#323b66;
+  --a1:#4f63dc;--a2:#7a5be0;--glow:rgba(92,108,236,.42);
+  --acc1:#4d60d8;--acc2:#7556d8;
+  --face:linear-gradient(145deg,#fdfeff 0%,#edf3fc 45%,#dfe8f8 100%);
+  --well:#d3def1;
+  --key1:#ffffff;--key2:#e1e9f8;--key3:#a9b7d6;--key-hi:#fff;--key-drop:rgba(84,104,160,.34);
+  --groove-d:rgba(84,104,160,.3);--groove-l:rgba(255,255,255,.95);
+  --raise:-6px -6px 16px rgba(255,255,255,.9),8px 12px 26px rgba(84,104,160,.32),inset 1px 1px 0 #fff,inset -1px -1px 0 rgba(84,104,160,.14);
+  --raise-sm:-3px -3px 8px rgba(255,255,255,.9),4px 6px 12px rgba(84,104,160,.3),inset 1px 1px 0 #fff,inset -1px -1px 0 rgba(84,104,160,.12);
+  --press:inset 4px 4px 9px rgba(84,104,160,.42),inset -3px -3px 7px rgba(255,255,255,.95);
+  --shadow:var(--raise)}
+html.night{
+  --bg:#0e1230;--bg2:#232b63;--card:#262d64;--edge:rgba(165,180,255,.18);--ink:#f3f4ff;--mute:#bcc3ec;--line:rgba(190,200,255,.17);--soft:rgba(5,8,30,.42);
+  --g:#f3f4ff;--go:#46dc98;--stop:#ff8076;--warn:#ffa25c;--on:#fff;--ghost:rgba(255,255,255,.1);
+  --ok-bg:#1b4350;--ok-ink:#a4f0cc;--org-bg:#4a3140;--org-ink:#ffcfab;--bad-bg:#4d2748;--bad-ink:#ffc4bf;--g-bg:#363f80;--g-ink:#dde1fa;
+  --a1:#7388ff;--a2:#a086ff;--glow:rgba(120,136,255,.5);
+  --acc1:#4d60d8;--acc2:#7556d8;
+  --face:linear-gradient(145deg,#323a7a 0%,#262d66 45%,#1c2352 100%);
+  --well:#141a42;
+  --key1:#414a8e;--key2:#2b3372;--key3:#131842;--key-hi:rgba(205,214,255,.26);--key-drop:rgba(3,5,22,.55);
+  --groove-d:rgba(3,5,22,.55);--groove-l:rgba(150,165,255,.14);
+  --raise:-5px -5px 14px rgba(128,144,240,.14),9px 12px 26px rgba(3,5,22,.62),inset 1px 1px 0 rgba(205,214,255,.2),inset -1px -1px 0 rgba(0,0,0,.3);
+  --raise-sm:-3px -3px 8px rgba(128,144,240,.13),5px 6px 12px rgba(3,5,22,.6),inset 1px 1px 0 rgba(205,214,255,.22),inset -1px -1px 0 rgba(0,0,0,.3);
+  --press:inset 4px 4px 10px rgba(3,5,22,.72),inset -2px -2px 6px rgba(140,155,255,.17);
+  --shadow:var(--raise)}
+
+/* ---------- 2. the scene behind everything ---------- */
+html{background:
+    radial-gradient(120% 60% at 15% -10%,rgba(255,255,255,.9) 0,rgba(255,255,255,0) 60%),
+    radial-gradient(90% 50% at 100% 100%,rgba(196,190,255,.55) 0,rgba(196,190,255,0) 62%),
+    linear-gradient(180deg,#dfe9f8 0%,#cddaf1 60%,#c9cff0 100%);
+  background-color:#dfe9f8;background-attachment:fixed}
+html.night{background:
+    radial-gradient(circle at 34px 48px,#fff 0,#fff 1.2px,transparent 1.9px) 0 0/236px 214px,
+    radial-gradient(circle at 150px 22px,#d9e0ff 0,#d9e0ff 1px,transparent 1.7px) 0 0/236px 214px,
+    radial-gradient(circle at 198px 148px,#fff 0,#fff 1.5px,transparent 2.2px) 0 0/314px 262px,
+    radial-gradient(circle at 78px 196px,#cdd6ff 0,#cdd6ff .9px,transparent 1.6px) 0 0/314px 262px,
+    radial-gradient(120% 60% at 15% -10%,rgba(122,138,236,.42) 0,rgba(122,138,236,0) 60%),
+    radial-gradient(90% 50% at 96% 104%,rgba(112,98,214,.4) 0,rgba(112,98,214,0) 62%),
+    linear-gradient(180deg,#0d1130 0%,#171d48 46%,#242c66 100%);
+  background-color:#121735;background-attachment:fixed}
+.aur{opacity:.4}
+html.night .aur{opacity:.14}
+html.night[data-mood]:not([data-mood=""]) .aur{opacity:.22}
+
+/* Falling snow, drawn with two tiled layers that slide down by exactly one tile (only the transform moves).
+   It shows in snow season (the Snow sites tab is there) or when <html> has the class "snowy". */
+@keyframes l3d-fall{to{transform:translate3d(0,320px,0)}}
+@keyframes l3d-fall2{to{transform:translate3d(18px,240px,0)}}
+html.snowy .s::before,html.snowy .s::after{content:"";position:fixed;z-index:-1;left:-20px;right:0;pointer-events:none;will-change:transform}
+html.snowy .s::before{top:-320px;height:calc(100% + 320px);opacity:.85;animation:l3d-fall 15s linear infinite;
+  background:
+    radial-gradient(circle at 40px 60px,#fff 0,#fff 2.2px,transparent 3px) 0 0/210px 320px,
+    radial-gradient(circle at 150px 190px,#fff 0,#fff 1.7px,transparent 2.5px) 0 0/210px 320px,
+    radial-gradient(circle at 95px 280px,#eef1ff 0,#eef1ff 2.6px,transparent 3.4px) 0 0/210px 320px}
+html.snowy .s::after{top:-240px;height:calc(100% + 240px);opacity:.5;animation:l3d-fall2 24s linear infinite;
+  background:
+    radial-gradient(circle at 30px 30px,#fff 0,#fff 1.2px,transparent 1.9px) 0 0/150px 240px,
+    radial-gradient(circle at 110px 140px,#fff 0,#fff 1.4px,transparent 2.1px) 0 0/150px 240px}
+.s:has(.tab[data-act="tab-snow"])::before,.s:has(.tab[data-act="tab-snow"])::after{content:"";position:fixed;z-index:-1;left:-20px;right:0;pointer-events:none;will-change:transform}
+.s:has(.tab[data-act="tab-snow"])::before{top:-320px;height:calc(100% + 320px);opacity:.85;animation:l3d-fall 15s linear infinite;
+  background:
+    radial-gradient(circle at 40px 60px,#fff 0,#fff 2.2px,transparent 3px) 0 0/210px 320px,
+    radial-gradient(circle at 150px 190px,#fff 0,#fff 1.7px,transparent 2.5px) 0 0/210px 320px,
+    radial-gradient(circle at 95px 280px,#eef1ff 0,#eef1ff 2.6px,transparent 3.4px) 0 0/210px 320px}
+.s:has(.tab[data-act="tab-snow"])::after{top:-240px;height:calc(100% + 240px);opacity:.5;animation:l3d-fall2 24s linear infinite;
+  background:
+    radial-gradient(circle at 30px 30px,#fff 0,#fff 1.2px,transparent 1.9px) 0 0/150px 240px,
+    radial-gradient(circle at 110px 140px,#fff 0,#fff 1.4px,transparent 2.1px) 0 0/150px 240px}
+
+/* ---------- 3. top bar ---------- */
+.top{min-height:48px}
+.brand{color:var(--ink);font-size:19px;text-shadow:0 1px 0 var(--groove-l)}
+html.night .brand{text-shadow:0 2px 6px rgba(3,5,22,.6)}
+.brand:before{width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#fff 0,var(--a1) 45%,var(--a2) 100%);box-shadow:0 0 12px var(--glow),inset -1px -2px 2px rgba(20,20,90,.35)}
+.call{min-height:48px;padding:0 18px;border:1px solid var(--edge);border-radius:99px;background:linear-gradient(180deg,var(--key1),var(--key2));color:var(--ink);
+  box-shadow:var(--raise-sm);font-size:16px;backdrop-filter:none;-webkit-backdrop-filter:none;transition:transform .1s,box-shadow .1s}
+.call:active{transform:translateY(2px);box-shadow:var(--press)}
+
+/* ---------- 4. cards: raised clay ---------- */
+.card,.who,.sn-site,.mc,.where,.chip,.tabs,.hero,.mp-live,.mp-rest,.mp-btns button{border:1px solid var(--edge)}
+.card{background:var(--face);box-shadow:var(--raise);border-radius:26px;padding:18px}
+.card h3{font-size:20px;letter-spacing:-.01em}
+.card.warn,.card.bad,.card.good{box-shadow:var(--raise)}
+.card.warn{background:linear-gradient(145deg,color-mix(in srgb,var(--org-bg) 86%,#fff),var(--org-bg) 55%,color-mix(in srgb,var(--org-bg) 88%,#000));color:var(--org-ink);border-color:color-mix(in srgb,var(--org-ink) 26%,transparent)}
+.card.bad{background:linear-gradient(145deg,color-mix(in srgb,var(--bad-bg) 86%,#fff),var(--bad-bg) 55%,color-mix(in srgb,var(--bad-bg) 88%,#000));color:var(--bad-ink);border-color:color-mix(in srgb,var(--bad-ink) 26%,transparent)}
+.card.good{background:linear-gradient(145deg,color-mix(in srgb,var(--ok-bg) 86%,#fff),var(--ok-bg) 55%,color-mix(in srgb,var(--ok-bg) 88%,#000));color:var(--ok-ink);border-color:color-mix(in srgb,var(--ok-ink) 26%,transparent)}
+.card.warn .muted,.card.bad .muted,.card.good .muted{color:inherit}
+/* rows sit in a carved groove: a dark line with a light line under it */
+.row{border-bottom:1px solid var(--groove-d);box-shadow:0 1px 0 var(--groove-l)}
+.row:last-child{border-bottom:0;box-shadow:none}
+.to{border-bottom:1px solid var(--groove-d);box-shadow:0 1px 0 var(--groove-l)}
+.to:last-child{border-bottom:0;box-shadow:none}
+.to .row{border:0;box-shadow:none}
+.muted{color:var(--mute);font-size:17px}
+.sub{font-size:17px}
+.where{background:linear-gradient(180deg,var(--key1),var(--key2));box-shadow:var(--raise-sm);min-height:48px}
+.dot{width:13px;height:13px;background:radial-gradient(circle at 32% 28%,#fff 0,var(--go) 55%);box-shadow:0 0 9px color-mix(in srgb,var(--go) 70%,transparent)}
+.dot.do{background:radial-gradient(circle at 32% 28%,#fff 0,var(--warn) 55%);box-shadow:0 0 9px color-mix(in srgb,var(--warn) 70%,transparent)}
+.pill{box-shadow:inset 0 1px 0 var(--key-hi),inset 0 -1px 0 rgba(0,0,0,.12),0 2px 4px var(--key-drop)}
+.tick{text-shadow:0 0 10px color-mix(in srgb,var(--go) 45%,transparent)}
+
+/* hero: a window onto the night */
+.hero,.hero.sky,.hero.green,.hero.orange,.hero.slate{position:relative;overflow:hidden;background:var(--face);color:var(--ink);border-radius:32px;box-shadow:var(--raise);
+  backdrop-filter:none;-webkit-backdrop-filter:none}
+html.night .hero,html.night .hero.sky,html.night .hero.green,html.night .hero.orange,html.night .hero.slate{background:
+    radial-gradient(circle at 26px 30px,#fff 0,#fff 1px,transparent 1.7px) 0 0/170px 150px,
+    radial-gradient(circle at 120px 96px,#d9e0ff 0,#d9e0ff 1.2px,transparent 1.9px) 0 0/170px 150px,
+    radial-gradient(130% 90% at 0% 0%,rgba(132,148,246,.3) 0,rgba(132,148,246,0) 55%),
+    var(--face)}
+.hero:before{right:-60px;top:-70px;width:230px;height:230px;opacity:.3;filter:blur(54px)}
+html.night .hero:before{opacity:.4}
+.kick{font-size:15px}
+.hero h2{text-shadow:0 1px 0 var(--groove-l)}
+html.night .hero h2{text-shadow:0 2px 8px rgba(3,5,22,.55)}
+.fel{filter:drop-shadow(0 10px 10px rgba(3,5,22,.4)) drop-shadow(0 0 14px rgba(150,165,255,.2))}
+
+/* ---------- 5. the clock: a sculpted dial ----------
+   Three steps of depth: a raised bezel (.ringwrap), a channel cut into it (::before) and a raised face in the middle (::after).
+   The lit arc rides in the channel and glows in the tone's colour. */
+.hero.ring{padding:22px 16px 18px;gap:12px}
+/* a small crescent moon and cloud in the sky of the clock card (a pale sun by day) */
+.hero.ring::after{content:"";position:absolute;top:14px;right:16px;width:44px;height:44px;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at 34% 30%,#fff 0,#fff3c4 46%,#ffd77a 100%);box-shadow:0 0 22px rgba(255,214,120,.75),inset -3px -4px 6px rgba(214,150,40,.35)}
+html.night .hero.ring::after{top:10px;right:10px;width:86px;height:74px;border-radius:0;box-shadow:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 70 60'%3E%3Cdefs%3E%3ClinearGradient id='m' x1='.15' y1='0' x2='.7' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.55' stop-color='%23e3e8ff'/%3E%3Cstop offset='1' stop-color='%23a4afe6'/%3E%3C/linearGradient%3E%3ClinearGradient id='c' x1='.2' y1='0' x2='.7' y2='1'%3E%3Cstop offset='0' stop-color='%237785d6'/%3E%3Cstop offset='1' stop-color='%23333c86'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M29.8 10.3A22 22 0 1 0 47.7 35.8A19 19 0 0 1 29.8 10.3Z' fill='url(%23m)'/%3E%3Cpath d='M44 27a6.5 6.5 0 0 1 .6-13A9 9 0 0 1 61.5 12.6A7.2 7.2 0 0 1 62 27Z' fill='url(%23c)' stroke='%239aa6ee' stroke-opacity='.45' stroke-width='.8'/%3E%3C/svg%3E") center/contain no-repeat;
+  filter:drop-shadow(0 6px 7px rgba(3,5,22,.55)) drop-shadow(0 0 12px rgba(190,200,255,.4))}
+.ringwrap{border-radius:50%;background:linear-gradient(145deg,var(--key1),var(--key2));box-shadow:var(--raise)}
+.ringwrap::before{content:"";position:absolute;z-index:0;inset:2.2%;border-radius:50%;background:var(--well);
+  box-shadow:inset 4px 5px 10px var(--groove-d),inset -2px -3px 6px var(--groove-l)}
+.ringwrap::after{content:"";position:absolute;z-index:0;inset:9.9%;border-radius:50%;background:linear-gradient(145deg,var(--key1),var(--key2));
+  box-shadow:4px 6px 12px var(--key-drop),-2px -2px 6px var(--groove-l),inset 1px 1px 0 var(--key-hi),inset -2px -3px 6px rgba(0,0,0,.14)}
+.rg{position:relative;z-index:1}
+.rg .tr{stroke:transparent}
+.rg .pr{stroke-width:11;filter:drop-shadow(0 0 5px color-mix(in srgb,var(--r1) 80%,transparent)) drop-shadow(0 0 12px color-mix(in srgb,var(--r1) 55%,transparent))}
+.mid{z-index:2}
+.mid small{font-size:14px;color:var(--mute)}
+.mid span{font-size:16px;color:var(--mute)}
+.mid .timer,.mid .words{text-shadow:0 1px 0 var(--groove-l)}
+html.night .mid .timer,html.night .mid .words{text-shadow:0 2px 6px rgba(3,5,22,.6)}
+.ringnote{font-size:17px;min-height:48px}
+
+/* ---------- 6. buttons: big raised keys that go down when pressed ----------
+   --b1 top of the face, --b2 bottom of the face, --b3 the side you see under it. */
+.btn,.btn.red,.btn.org{--b1:#0e8450;--b2:#09683d;--b3:#054527;--bg-glow:rgba(12,130,78,.45);position:relative;overflow:hidden;border-radius:36px;letter-spacing:-.01em;color:#fff;
+  text-shadow:0 1px 1px rgba(0,0,0,.35);
+  background:linear-gradient(180deg,var(--b1),var(--b2));
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.42),inset 0 -4px 8px rgba(0,0,0,.2),0 6px 0 var(--b3),0 14px 22px var(--bg-glow);
+  transition:transform .09s,box-shadow .09s}
+.btn.red{--b1:#d83a30;--b2:#ad1f1a;--b3:#74110e;--bg-glow:rgba(200,45,38,.45)}
+.btn.org{--b1:#c25109;--b2:#9a3c05;--b3:#682703;--bg-glow:rgba(194,81,9,.45)}
+.btn:active:not(:disabled),.btn.ghost:active:not(:disabled){transform:translateY(5px);
+  box-shadow:inset 0 3px 7px rgba(0,0,0,.34),inset 0 -1px 0 rgba(255,255,255,.14),0 1px 0 var(--b3),0 3px 6px var(--bg-glow)}
+.btn.sm{border-radius:28px}
+.btn.ghost{--b3:var(--key3);--bg-glow:var(--key-drop);background:linear-gradient(180deg,var(--key1),var(--key2));color:var(--ink);border:1px solid var(--edge);text-shadow:none;
+  box-shadow:inset 0 2px 0 var(--key-hi),inset 0 -3px 6px rgba(0,0,0,.1),0 5px 0 var(--key3),0 12px 18px var(--key-drop)}
+.btn.off,.btn:disabled,html.night .btn.off,html.night .btn:disabled{background:var(--well);color:var(--mute);text-shadow:none;box-shadow:var(--press);border:1px solid var(--line)}
+.wk{gap:14px}
+
+/* chips, names, segments: small keys. The chosen one is pressed in and lit. */
+.chip{border-radius:99px;background:linear-gradient(180deg,var(--key1),var(--key2));color:var(--ink);box-shadow:var(--raise-sm);transition:transform .1s,box-shadow .1s}
+.chip:active{transform:translateY(2px);box-shadow:var(--press)}
+.chip.on{background:linear-gradient(145deg,var(--acc1),var(--acc2));border-color:transparent;color:#fff;
+  box-shadow:inset 3px 3px 7px rgba(15,18,80,.6),inset -2px -2px 5px rgba(255,255,255,.26),0 0 14px var(--glow)}
+.who{border-radius:22px;border:1px solid var(--edge);background:var(--face);box-shadow:var(--raise-sm);transition:transform .1s,box-shadow .1s}
+.who:active{transform:translateY(2px);box-shadow:var(--press)}
+.who.on{border-color:var(--go);background:var(--ok-bg);color:var(--ok-ink);box-shadow:var(--press),0 0 14px color-mix(in srgb,var(--go) 45%,transparent)}
+.av{width:44px;height:44px;background:linear-gradient(145deg,var(--acc1),var(--acc2));color:#fff;box-shadow:inset 1px 2px 0 rgba(255,255,255,.35),inset -2px -3px 5px rgba(15,18,80,.45),0 4px 8px var(--key-drop)}
+.seg{border-radius:99px;background:var(--well);box-shadow:var(--press);padding:5px}
+.seg button{border-radius:99px;color:var(--mute)}
+.seg button.on{background:linear-gradient(180deg,var(--key1),var(--key2));color:var(--ink);box-shadow:var(--raise-sm)}
+/* things you type in are wells cut into the surface */
+textarea,.code,.fl input{border:1px solid var(--line);background:var(--well);color:var(--ink);box-shadow:var(--press)}
+html.night .fl input,html.night textarea,html.night .code{color-scheme:dark}
+.spin{border-color:var(--well);border-top-color:var(--a1);filter:drop-shadow(0 0 8px var(--glow))}
+.lookbtn{min-height:48px;padding:12px 16px;font-size:16px;color:var(--mute)}
+
+/* ---------- 7. the sheet: the foot is a pale lilac-white panel rising from the bottom ---------- */
+.foot{--ink:#161b42;--mute:#414878;--line:rgba(22,27,66,.17);--soft:rgba(70,70,150,.13);--card:#f7f5ff;--edge:#fff;--well:#d8d4f1;
+  --key1:#ffffff;--key2:#e3dff8;--key3:#b0abda;--key-hi:#fff;--key-drop:rgba(86,80,160,.34);
+  --groove-d:rgba(86,80,160,.34);--groove-l:#fff;
+  --face:linear-gradient(145deg,#fff,#e9e5fb);
+  --raise:-5px -5px 12px rgba(255,255,255,.95),7px 10px 20px rgba(86,80,160,.32),inset 1px 1px 0 #fff;
+  --raise-sm:-3px -3px 8px rgba(255,255,255,.95),4px 6px 12px rgba(86,80,160,.32),inset 1px 1px 0 #fff,inset -1px -1px 0 rgba(86,80,160,.12);
+  --press:inset 3px 3px 8px rgba(86,80,160,.45),inset -3px -3px 7px #fff;
+  --glow:rgba(92,108,236,.5);--a1:#4f63dc;--a2:#7a5be0;
+  color:var(--ink);gap:16px;
+  margin:6px calc(-1*max(20px,env(safe-area-inset-right))) 0 calc(-1*max(20px,env(safe-area-inset-left)));
+  padding:22px max(20px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 14px) max(20px,env(safe-area-inset-left));
+  border-radius:36px 36px 0 0;border-top:1px solid #fff;
+  background:
+    radial-gradient(90% 100% at 0% 100%,rgba(150,176,255,.55) 0,rgba(150,176,255,0) 60%),
+    radial-gradient(70% 80% at 100% 0%,rgba(255,236,250,.8) 0,rgba(255,236,250,0) 60%),
+    linear-gradient(180deg,#f5f2ff 0%,#e6e2fa 62%,#d9d8f6 100%);
+  box-shadow:0 -14px 34px rgba(60,72,150,.28),inset 0 2px 0 #fff}
+html.night .foot{box-shadow:0 -16px 40px rgba(3,5,22,.6),0 -1px 18px rgba(170,180,255,.22),inset 0 2px 0 #fff}
+/* the snowbank resting on the sheet's top edge, with icicles */
+.foot::before{content:"";position:absolute;top:-23px;right:38px;width:176px;height:52px;pointer-events:none;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 176 52'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='.6' stop-color='%23f3f4ff'/%3E%3Cstop offset='1' stop-color='%23cfd5f6'/%3E%3C/linearGradient%3E%3ClinearGradient id='i' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23aab6ec'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M126 22h7l-3.2 17q-.5 2-1 0ZM138 22h8l-3.6 27q-.6 2-1.1 0ZM152 22h6l-2.7 13q-.4 1.6-.8 0Z' fill='url(%23i)'/%3E%3Cpath d='M3 24C5 14 20 8 34 13C43 2 68 1 80 10C92 4 112 6 119 14C131 9 150 11 156 17C165 16 172 20 173 24Q88 27 3 24Z' fill='url(%23s)'/%3E%3C/svg%3E") center/100% 100% no-repeat;
+  filter:drop-shadow(0 3px 3px rgba(40,48,120,.35))}
+.foot:empty,.s.full .foot:empty{background:none;box-shadow:none;border:0;border-radius:0;margin:0;padding:0 0 calc(env(safe-area-inset-bottom) + 10px)}
+.foot:empty::before{display:none}
+/* map screen: the sheet is a normal block at the bottom, not stuck */
+.s.full .foot{position:relative;
+  margin:0 calc(-1*max(20px,env(safe-area-inset-right))) 0 calc(-1*max(20px,env(safe-area-inset-left)));
+  padding:16px max(20px,env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 10px) max(20px,env(safe-area-inset-left));
+  background:
+    radial-gradient(90% 100% at 0% 100%,rgba(150,176,255,.55) 0,rgba(150,176,255,0) 60%),
+    linear-gradient(180deg,#f5f2ff 0%,#e6e2fa 62%,#d9d8f6 100%);
+  box-shadow:0 -10px 26px rgba(3,5,22,.4),inset 0 2px 0 #fff}
+.s.full .foot::before{display:none}
+@media (min-width:900px) and (orientation:landscape){
+  .s.full .foot{margin:0;padding:14px 14px 12px;border-radius:28px;
+    background:linear-gradient(180deg,#f5f2ff 0%,#e6e2fa 62%,#d9d8f6 100%)}
+}
+
+/* tabs: round embossed keys on the sheet. The chosen one is pressed in and lit; a soft light slides under it. */
+.tabs{position:relative;background:none;border:0;border-radius:0;padding:0;gap:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.tabs .pill{top:0;bottom:0;left:0;width:calc(100%/var(--n));padding:0;border-radius:0;box-shadow:none;
+background:none}
+.tabs .pill::after{content:"";position:absolute;left:50%;bottom:0;width:30px;height:5px;margin-left:-15px;border-radius:5px;
+  background:linear-gradient(90deg,var(--acc1),var(--acc2));box-shadow:0 0 8px var(--glow)}
+.tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;min-height:92px;padding:0 0 12px;border-radius:0;
+  font-size:15px;font-weight:700;line-height:1.15;color:var(--mute)}
+.tab svg{display:block;flex:none;width:56px;height:56px;margin:0;padding:15px;border-radius:50%;color:#3a4cc0;
+  background:linear-gradient(145deg,var(--key1),var(--key2));box-shadow:var(--raise-sm);transition:transform .1s,box-shadow .1s}
+.tab:active svg{transform:translateY(2px);box-shadow:var(--press)}
+.tab.on{background:none;color:var(--ink);font-weight:800}
+.tab.on svg{color:#fff;background:linear-gradient(145deg,var(--acc1),var(--acc2));
+  box-shadow:inset 3px 3px 7px rgba(15,18,80,.6),inset -2px -2px 5px rgba(255,255,255,.3),0 0 0 3px rgba(255,255,255,.7),0 0 16px var(--glow)}
+
+/* ---------- 8. snow list ---------- */
+.st-plow{--c:#a34a06;--c2:#d0731a}.st-walk{--c:#6630cc;--c2:#9167ee}.st-salt{--c:#1c4fcb;--c2:#3f8cf0}
+html.night .st-plow{--c:#f7a650;--c2:#e07f17}html.night .st-walk{--c:#bca3ff;--c2:#8d68f5}html.night .st-salt{--c:#86b6ff;--c2:#4a86f2}
+.card.sn-sums{gap:12px}
+.sn-sum{font-size:17px;grid-template-columns:64px minmax(0,1fr) 88px}
+.sn-sum b{height:14px;border-radius:14px;background:var(--well);box-shadow:inset 2px 2px 4px var(--groove-d),inset -1px -1px 2px var(--groove-l);overflow:hidden}
+.sn-sum b i{border-radius:14px;background:linear-gradient(180deg,color-mix(in srgb,var(--c2) 70%,#fff),var(--c2) 45%,var(--c));
+  box-shadow:0 0 8px color-mix(in srgb,var(--c2) 70%,transparent),inset 0 1px 0 rgba(255,255,255,.5)}
+.sn-gh{font-size:18px;text-shadow:0 1px 0 var(--groove-l)}
+html.night .sn-gh{text-shadow:0 2px 6px rgba(3,5,22,.6)}
+.sn-dot{width:13px;height:13px;box-shadow:inset 1px 1px 1px rgba(255,255,255,.5),inset -1px -2px 2px rgba(0,0,0,.3),0 0 8px rgba(255,255,255,.25)}
+.sn-site{border-radius:24px;border:1px solid var(--edge);background:var(--face);box-shadow:var(--raise)}
+.sn-site.ok{background:var(--face)}
+.sn-site.ok .sn-name:after{width:11px;height:11px;background:radial-gradient(circle at 32% 28%,#fff 0,var(--go) 55%);box-shadow:0 0 9px color-mix(in srgb,var(--go) 70%,transparent)}
+.sn-site.now{border-color:var(--go);box-shadow:0 0 0 2px color-mix(in srgb,var(--go) 45%,transparent),0 0 20px color-mix(in srgb,var(--go) 35%,transparent),var(--raise)}
+.sn-head{min-height:52px;padding:10px 14px 6px}
+.sn-code{font-size:14px;border-radius:9px;padding:5px 8px;text-shadow:0 1px 1px rgba(0,0,0,.45);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 -2px 3px rgba(0,0,0,.25),0 2px 4px var(--key-drop)}
+.sn-st{font-size:16px}
+.sn-now i{box-shadow:0 0 8px var(--go)}
+.sn-steps{gap:8px;padding:2px 12px 16px}
+/* A step box is a key.
+   plain  = not your job and not done yet: flat and quiet
+   .can   = waiting for you: raised, in the step's colour, goes down when you press it
+   .yes   = done: pressed in, lit in the step's colour, with a light strip on top
+   .seen  = a truck stopped here but nobody pressed: an outline only
+   .na    = this site doesn't need it: dashed, empty */
+.sn-step{--kt:#fff;--k1:color-mix(in srgb,var(--c) 91%,#fff);--k2:var(--c);--k3:color-mix(in srgb,var(--c) 58%,#000);--lit:color-mix(in srgb,var(--c) 82%,#000);--lit2:color-mix(in srgb,var(--c) 60%,#000);
+  min-height:58px;border:0;border-radius:15px;padding:7px 9px;background:var(--soft);color:var(--mute);position:relative;overflow:hidden;
+  transition:transform .09s,box-shadow .09s}
+html.night .sn-step{--kt:#0d1130;--k1:color-mix(in srgb,var(--c) 78%,#fff);--k2:var(--c);--k3:color-mix(in srgb,var(--c) 46%,#000);--lit:var(--c);--lit2:color-mix(in srgb,var(--c) 68%,#fff)}
+.sn-step b{color:var(--mute)}
+.sn-step em{font-size:12px;color:var(--mute)}
+.sn-step.can{background:linear-gradient(180deg,var(--k1),var(--k2));color:var(--kt);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.5),inset 0 -3px 5px rgba(0,0,0,.16),0 5px 0 var(--k3),0 10px 14px color-mix(in srgb,var(--c) 34%,transparent)}
+.sn-step.can b,.sn-step.can em{color:var(--kt)}
+.sn-step.can:active{transform:translateY(4px);box-shadow:inset 0 3px 6px rgba(0,0,0,.32),0 1px 0 var(--k3),0 2px 5px color-mix(in srgb,var(--c) 34%,transparent)}
+.sn-step.yes,html.night .sn-step.yes{padding-top:12px;background:color-mix(in srgb,var(--c) 30%,var(--well));color:var(--lit2);
+  box-shadow:inset 3px 3px 7px var(--groove-d),inset -2px -2px 5px var(--groove-l),inset 0 0 0 1px color-mix(in srgb,var(--c) 55%,transparent),0 0 14px color-mix(in srgb,var(--c) 50%,transparent)}
+.sn-step.yes b{color:var(--ink)}
+.sn-step.yes::before{content:"";position:absolute;left:10px;right:10px;top:5px;height:3px;border-radius:3px;background:var(--lit);box-shadow:0 0 8px var(--c)}
+button.sn-step.yes:active{transform:translateY(1px)}
+.sn-step.na{background:none;border:1px dashed var(--line);box-shadow:none}
+.sn-step.seen{background:transparent;color:var(--lit);box-shadow:inset 0 0 0 2px var(--lit)}
+.sn-step.seen b{color:var(--lit)}
+/* seen AND yours to press: still a raised key, with the outline around it */
+.sn-step.can.seen{background:linear-gradient(180deg,var(--k1),var(--k2));color:var(--kt);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.5),inset 0 -3px 5px rgba(0,0,0,.16),0 5px 0 var(--k3),0 10px 14px color-mix(in srgb,var(--c) 34%,transparent);
+  outline:2px solid var(--lit);outline-offset:2px}
+.sn-step.can.seen b,.sn-step.can.seen em{color:var(--kt)}
+.sn-detail{font-size:17px;padding:0 16px 14px}
+
+/* ---------- 9. map ---------- */
+.map-top b{text-shadow:0 1px 0 var(--groove-l)}
+html.night .map-top b{text-shadow:0 2px 6px rgba(3,5,22,.6)}
+.mapwrap{border-radius:28px;border:1px solid var(--edge);box-shadow:var(--raise)}
+.mapwrap::after{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit;pointer-events:none;box-shadow:inset 0 3px 8px rgba(3,5,22,.45),inset 0 0 0 1px var(--edge)}
+.map-slot{background:var(--well)}
+.mp-live,.mp-rest{background:linear-gradient(180deg,var(--key1),var(--key2));box-shadow:var(--raise-sm);min-height:48px;font-size:17px}
+.mp-live::before{box-shadow:0 0 8px var(--go)}
+.mp-btns button{background:linear-gradient(180deg,var(--key1),var(--key2));border-radius:99px;
+  box-shadow:inset 0 2px 0 var(--key-hi),0 4px 0 var(--key3),0 8px 12px var(--key-drop);transition:transform .09s,box-shadow .09s}
+.mp-btns button:active{transform:translateY(3px);box-shadow:inset 0 2px 5px rgba(0,0,0,.3),0 1px 0 var(--key3)}
+.mc{border-radius:28px;background:var(--face);box-shadow:var(--raise);backdrop-filter:none;-webkit-backdrop-filter:none}
+.mc.bad{background:var(--bad-bg);color:var(--bad-ink)}
+.mc-kick{font-size:17px}
+.mc-x{border-radius:99px;border:1px solid var(--edge);background:linear-gradient(180deg,var(--key1),var(--key2));font-size:17px;
+  box-shadow:inset 0 2px 0 var(--key-hi),0 3px 0 var(--key3),0 6px 10px var(--key-drop);transition:transform .09s,box-shadow .09s}
+.mc-x:active{transform:translateY(2px);box-shadow:var(--press)}
+.mc-btns{gap:14px;padding-bottom:6px}
+.mc-undo{background:linear-gradient(180deg,#2f3776,#171c4a);color:#fff;border:1px solid rgba(165,180,255,.35);border-radius:22px;box-shadow:0 10px 22px rgba(3,5,22,.6),inset 0 1px 0 rgba(205,214,255,.25)}
+.mc-undo button{background:linear-gradient(180deg,#fff,#e3dff8);color:#161b42;border-radius:99px;box-shadow:0 3px 0 #b0abda,inset 0 1px 0 #fff}
+.mc-undo button:active{transform:translateY(2px);box-shadow:0 1px 0 #b0abda}
+html.night .maplibregl-ctrl-attrib{background:#1c2352;color:#bcc3ec}html.night .maplibregl-ctrl-attrib a{color:#bcc3ec}
+
+/* ---------- 10. done screen and My hours ---------- */
+.okmark{width:92px;height:92px;background:radial-gradient(circle at 32% 26%,#7af0bd 0,#1fae6f 48%,#0a7044 100%);
+  box-shadow:inset 2px 3px 0 rgba(255,255,255,.45),inset -4px -6px 10px rgba(4,60,34,.5),0 6px 0 #064a2b,0 16px 26px rgba(12,130,78,.5)}
+.okmark svg{filter:drop-shadow(0 2px 1px rgba(4,60,34,.6))}
+.bigh{background-image:linear-gradient(160deg,#3247b8,#6a45c8)}
+html.night .bigh{background-image:linear-gradient(160deg,#ffffff 20%,#aab8ff)}
+.wkchart{height:206px;gap:8px}
+.wb b{font-size:15px}.wb span{font-size:13px}
+.wbar{border-radius:12px;background:var(--well);box-shadow:inset 2px 3px 5px var(--groove-d),inset -1px -1px 3px var(--groove-l)}
+.wbar i{border-radius:12px;background:linear-gradient(180deg,color-mix(in srgb,var(--a2) 60%,#fff),var(--a2) 30%,var(--a1));
+  box-shadow:0 0 10px var(--glow),inset 1px 2px 0 rgba(255,255,255,.45),inset -1px -2px 3px rgba(15,18,80,.35)}
+.wb.now b{color:var(--ink)}
+.wb.now .wbar{outline:2px solid var(--a1);outline-offset:1px}
+
+/* ---------- 11. calm mode ---------- */
+@media (prefers-reduced-motion:reduce){
+  .s::before,.s::after{animation:none!important}
+  .btn,.chip,.who,.call,.tab svg,.sn-step,.mc-x,.mp-btns button{transition:none!important}
+}

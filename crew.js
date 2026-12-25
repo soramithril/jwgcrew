@@ -59,7 +59,7 @@ async function rpc(fn, args) {
   if (!error) return data;
   if (/fetch|network|load failed|timed out/i.test(error.message)) throw new Error(NO_SIGNAL);
   if (/schema cache|function |JWT|violates|syntax|permission|column|relation/i.test(error.message)) throw new Error('Something went wrong. Try again, or call the office.');
-  throw new Error(error.message);
+  throw new Error(error.message.replace(/\bBarb\b/g, 'the office')); // older messages from the database name her
 }
 
 // A truck tablet: set up as a truck, not a person. It only ever sees the snow list and map.
@@ -148,8 +148,12 @@ function metresFromShop(c) {
 }
 
 // ---------- trucks ----------
-// The pick list: Barb's visible trucks, then "No truck" last.
-const truckList = () => ui.me.trucks.concat([{ id: 'none', name: 'No truck (shop / yard)' }]);
+// The pick list: the office's visible trucks, then "No truck" last.
+const truckList = () => {
+  const me = first().replace(/[^\w]/g, ''), mine = me ? new RegExp('\\b' + me + '\\b', 'i') : null, last = ui.me.last_truck;
+  const rank = t => mine && mine.test(t.name) ? 0 : t.id === last ? 1 : 2; // one named after you, then your last one, then the rest
+  return ui.me.trucks.slice().sort((a, b) => rank(a) - rank(b)).concat([{ id: 'none', name: 'No truck (shop / yard)' }]);
+};
 const truckName = () => ui.me.shift.truck ? ui.me.shift.truck.name : 'No truck';
 
 function showTrucks(kind) {
@@ -543,20 +547,20 @@ function fitMap(d, first) {
 
 const fShort = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
 const seenAt = d => Date.now() - new Date(d) < 6 * 864e5 ? dayTime(d) : fShort.format(new Date(d)); // Thu 11:18 am, or Oct 22
-const directions = ll => `https://www.google.com/maps/dir/?api=1&destination=${ll[0]},${ll[1]}&travelmode=driving`;
 
 // Directions drawn on our own map (route.js, Barrie roads kept on the phone). geo.route = { id, from, line, metres, minutes }.
 const routeGeo = r => ({ type: 'FeatureCollection', features: r ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.line } }] : [] });
+const routeFrom = d => d.me ? [d.me.t.lat, d.me.t.lng] : YARD_PT;
 function findRoute(d, c) {
-  if (!d.me || !c || !window.JWGRoute || !JWGRoute.ready) return null;
-  const from = [d.me.t.lat, d.me.t.lng], r = JWGRoute.route(from, c.ll);
+  if (!c || !window.JWGRoute || !JWGRoute.ready) return null;
+  const from = routeFrom(d), r = JWGRoute.route(from, c.ll); // from your truck, or from the yard when the app can't see a truck of yours
   return r && r.line.length > 1 ? { id: c.s.id, from, line: r.line, metres: r.metres, minutes: r.minutes } : null;
 }
 // The route for the card on screen, or nothing. It goes away when the card closes or shows another site, and follows the truck as it moves.
 function routeFor(d, c) {
   const r = geo.route; if (!r) return null;
-  if (!c || c.s.id !== r.id || !d.me) return (geo.route = null);
-  if (metres(r.from, [d.me.t.lat, d.me.t.lng]) > 40) geo.route = findRoute(d, c) || r;
+  if (!c || c.s.id !== r.id) return (geo.route = null);
+  if (metres(r.from, routeFrom(d)) > 40) geo.route = findRoute(d, c) || r;
   return geo.route;
 }
 const routeText = r => `${r.metres < 950 ? Math.max(100, Math.round(r.metres / 100) * 100) + ' m' : (r.metres / 1000).toFixed(1) + ' km'}, about ${Math.max(1, Math.round(r.minutes))} min`;
@@ -587,11 +591,10 @@ function mapCard(d) {
     const status = STEPS.filter(([k]) => s.steps[k].need).map(([k, n]) => `<span class="${s.steps[k].at ? 'y' : ''}">${n}: <b>${s.steps[k].at ? time(s.steps[k].at) : s.steps[k].gps ? `not confirmed · ${esc(s.steps[k].gps.truck)} here ${time(s.steps[k].gps.at)}` : 'not yet'}</b></span>`).join('');
     const doneBtns = c.left.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
     return `<div class="mc">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
-      <div class="mc-kick">${c.next ? 'Next for you' : c.left.length ? 'Needs you' : s.done_at ? 'Done' : 'Site'}${rt ? ` · ${routeText(rt)} by road` : dist ? ` · ${dist} away` : ''}</div>
+      <div class="mc-kick">${c.next ? 'Next for you' : c.left.length ? 'Needs you' : s.done_at ? 'Done' : 'Site'}${rt ? ` · ${routeText(rt)} by road${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
       <div class="mc-name">${esc(s.name)}</div>
       <div class="mc-steps">${status}</div>
-      <div class="mc-btns"><a class="btn ghost mc-go" data-act="map-route" href="${directions(c.ll)}" target="_blank" rel="noopener">Directions</a>${doneBtns}</div>
-      ${rt ? `<a class="mc-gm" href="${directions(c.ll)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ''}</div>`;
+      <div class="mc-btns"><button class="btn ghost mc-go" data-act="map-route">Directions</button>${doneBtns}</div></div>`;
   }
   const msg = !d.S ? 'No snow run right now. The map shows where the trucks are.'
     : !d.S.callout ? 'No snow run right now. Tap a site to get directions.'
@@ -632,7 +635,7 @@ const toReady = () => ui.to.start && ui.to.end && ui.to.end >= ui.to.start && ui
 
 async function sendTimeoff() {
   const t = ui.to;
-  ui.err = ''; ui.busy = 'Sending to Barb…'; render();
+  ui.err = ''; ui.busy = 'Sending to the office…'; render();
   try {
     ui.me = await rpc('tc_timeoff_request', { p_device_key: DEVICE, p_start: t.start, p_end: t.end, p_kind: t.kind, p_note: t.note.trim() || null });
     ui.view = 'timeoff';
@@ -779,7 +782,7 @@ const pushCard = () => {
     ? '<b>Notifications</b>, <b>JWG Crew</b>, <b>Allow Notifications</b>.'
     : '<b>Apps</b>, <b>JWG Crew</b> (or Chrome), <b>Notifications</b>.'}</p>`;
   if (p === 'granted' && localStorage.getItem('jwgcrew.push') === 'on') return '';
-  return `<div class="card"><h3>Get reminders on this phone</h3><p class="muted" style="margin:0 0 12px">Like "Still on the clock?", call-outs, and Barb's answer on time off.</p>${btn('push', 'Turn on reminders', 'sm')}</div>`;
+  return `<div class="card"><h3>Get reminders on this phone</h3><p class="muted" style="margin:0 0 12px">Like "Still on the clock?", call-outs, and the office's answer on time off.</p>${btn('push', 'Turn on reminders', 'sm')}</div>`;
 };
 // What the app keeps, in plain words. Shown before a phone is set up.
 const KEEPS = `<div class="card"><h3>What this app keeps</h3><ul class="keeps">
@@ -791,7 +794,7 @@ const who = () => tablet() ? esc(ui.me.truck.name) : esc(ui.me.crew.name);
 
 const SCREENS = {
   old: () => hero('yard-gate', 'orange', 'Sorry', 'This phone is too old', 'The time clock needs a newer phone or a software update.') + `
-    <p class="muted">See Barb. She can enter your hours.</p>${SP()}${foot('')}`,
+    <p class="muted">See the office. They can enter your hours.</p>${SP()}${foot('')}`,
 
   loading: () => `<div class="wait">${ui.err ? '' : '<div class="spin"></div><h2>Loading…</h2>'}</div>${SP()}${foot(ui.err ? btn('reload', 'Try again') : '')}`,
 
@@ -836,9 +839,9 @@ const SCREENS = {
 
   home: () => {
     const me = ui.me, now = Date.now(), note = missingNote();
-    const noteCard = note ? `<div class="card warn"><h3>Barb needs a quick note</h3><p style="margin:0 0 12px">About your ${note.kind === 'clock_in' ? 'clock-in' : 'clock-out'} at ${dayTime(note.at)}, away from the shop.</p>${btn('note', 'Add a note', 'org sm')}</div>` : '';
+    const noteCard = note ? `<div class="card warn"><h3>The office needs a quick note</h3><p style="margin:0 0 12px">About your ${note.kind === 'clock_in' ? 'clock-in' : 'clock-out'} at ${dayTime(note.at)}, away from the shop.</p>${btn('note', 'Add a note', 'org sm')}</div>` : '';
     const punches = me.punches.length ? `<div class="card"><h3>Your punches</h3>${me.punches.map(p => `<div class="row"><span>${punchText(p)}</span>${
-      p.status === 'pending' ? '<span class="pill p-g">Saved. Barb confirms</span>' : p.status === 'rejected' ? '<span class="pill p-bad">Not counted</span>' : '<span class="pill p-ok">OK</span>'}</div>`).join('')}</div>` : '';
+      p.status === 'pending' ? '<span class="pill p-g">Saved. Office confirms</span>' : p.status === 'rejected' ? '<span class="pill p-bad">Not counted</span>' : '<span class="pill p-ok">OK</span>'}</div>`).join('')}</div>` : '';
 
     if (me.state === 'on') {
       const since = new Date(me.shift.clock_in);
@@ -885,7 +888,7 @@ const SCREENS = {
         : btn('truck-go', 'Clock in', '', !ui.truckPick)))}`;
   },
 
-  finding: () => `<div class="wait"><div class="spin"></div><h2>Finding you…</h2><p class="muted">This can take a few seconds. Keep the phone out in the open.</p></div>`,
+  finding: () => `<div class="wait"><div class="spin"></div><h2>Finding you…</h2><p class="muted">This can take a few seconds. Keep the phone out in the open.</p><p class="muted">Your location is only checked when you punch, to confirm you're at the shop. It is not tracked in between.</p></div>`,
 
   location: () => {
     const denied = ui.locCode === 1;
@@ -898,7 +901,7 @@ const SCREENS = {
         : `<ol class="steps"><li>Swipe down from the top of the screen and turn <b>Location</b> on.</li>
            <li>Open your phone's <b>Settings</b>, then <b>Apps</b>, then <b>JWG Crew</b> (or Chrome), then <b>Permissions</b>, and allow <b>Location</b>.</li>
            <li>Come back here and tap <b>Try again</b>. If it asks, tap <b>Allow</b>.</li></ol>`;
-    return hero('pin', 'orange', 'Hold on', denied ? 'Location is off' : "Can't find you", 'A punch needs your location, so the office can see it was at the shop.') + `
+    return hero('pin', 'orange', 'Hold on', denied ? 'Location is off' : "Can't find you", 'Location is only used to confirm you are at the shop when you punch. It is not tracked in between.') + `
       <div class="card">${steps}</div>
       <p class="muted">Nothing was saved. Your clock hasn't changed. If it still won't work, call the office and they will enter your time.</p>
       ${SP()}${foot(btn('home', 'Cancel', 'ghost sm') + btn('retry', 'Try again'))}`;
@@ -906,7 +909,7 @@ const SCREENS = {
 
   away: () => hero('pin', 'orange', 'Hold on', "You're not at the shop", 'Clock-in only counts at the shop.') + `
     <span class="where"><i class="dot do"></i>About ${km(ui.punch.dist)} from the shop</span>
-    <p class="muted">You can still clock in here. Barb sees where you were and decides.</p>
+    <p class="muted">You can still clock in here. The office sees where you were and decides.</p>
     ${SP()}${foot(btn('home', 'Cancel', 'ghost sm') + btn('send', 'Clock in anyway', 'org'))}`,
 
   clockout: () => {
@@ -915,7 +918,7 @@ const SCREENS = {
     const top = ui.punch.dist
       ? hero('pin', 'orange', 'Hold on', "You're not at the shop", 'Clock-out only counts at the shop.') +
         `<span class="where"><i class="dot do"></i>About ${km(ui.punch.dist)} from the shop</span>
-         <p class="muted">You can still clock out here. Barb sees where you were and decides.</p>`
+         <p class="muted">You can still clock out here. The office sees where you were and decides.</p>`
       : hero('bay-door', 'green', `On the clock since ${dayTime(since)}`, 'Clock out?', so) +
         '<span class="where"><i class="dot"></i>At the shop</span>';
     return top + `
@@ -927,10 +930,10 @@ const SCREENS = {
     <div class="card"><p>Lunch is already paid. You don't need this for lunch.</p><p style="margin-top:8px">Only start an unpaid break on a slow day, when the office tells you to.</p></div>
     ${SP()}${foot(btn('break_start', 'Yes, start unpaid break', 'org sm') + btn('home', 'No, go back'))}`,
 
-  reason: () => hero('envelope-list', 'slate', 'Quick note for Barb', 'What happened?', 'Tap one. Barb sees it next to the punch.') + `
-    <div class="chips">${['At a job site', 'At the dump', "Barb OK'd it", 'Other'].map(r =>
+  reason: () => hero('envelope-list', 'slate', 'Quick note for the office', 'What happened?', 'Tap one. The office sees it next to the punch.') + `
+    <div class="chips">${['At a job site', 'At the dump', "Office OK'd it", 'Other'].map(r =>
       `<button class="chip ${ui.reason === r ? 'on' : ''}" data-act="reason" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
-    ${ui.reason === 'Other' ? `<textarea id="other" maxlength="300" placeholder="Tell Barb what happened">${esc(ui.other)}</textarea>` : ''}
+    ${ui.reason === 'Other' ? `<textarea id="other" maxlength="300" placeholder="Tell the office what happened">${esc(ui.other)}</textarea>` : ''}
     ${SP()}${foot(btn('home', 'Later', 'ghost sm') + (ui.reason === 'Other' ? btn('send-reason', 'Send', '', !reasonReady()) : ''))}`,
 
   done: () => {
@@ -940,7 +943,7 @@ const SCREENS = {
       ${d.hours == null ? '' : `<div class="bigh" data-count="${Math.round(d.hours * 60)}">${hrs(d.hours)}</div><div class="sub">on the clock</div>`}${fel('clock-checks-watch', 'corner')}</div>
       <div class="card">${row('Clocked in', fDay.format(new Date(d.in)) + ' ' + time(d.in))}${row('Lunch', 'paid')}${row('Clocked out', fDay.format(new Date(d.out)) + ' ' + time(d.out))}
         ${row('Counts on', fDayLong.format(new Date(d.in)))}${d.hours == null ? '' : row('This shift', hrs(d.hours))}</div>
-      <p class="muted">Something look wrong? Tell Barb and she can fix it.</p>
+      <p class="muted">Something look wrong? Tell the office and they can fix it.</p>
       ${SP()}${foot('', 'clock')}`;
   },
 
@@ -957,10 +960,10 @@ const SCREENS = {
     const top = Math.max(8, ...days.map(d => d.total)), today = ymd(Date.now());
     const chart = `<div class="card wkchart" aria-hidden="true">${days.map(d => `<div class="wb ${d.total ? '' : 'none'} ${d.date === today ? 'now' : ''}">
       <span>${d.total ? hrs(d.total).replace(' ', '').replace('m', '') : ''}</span><div class="wbar"><i style="height:${d.total ? Math.max(6, d.total / top * 100).toFixed(0) : 0}%"></i></div><b>${d.label}</b></div>`).join('')}</div>`;
-    return hero('sticker', 'green', `Week of ${monthDay(start)}`, w ? hrs(w.total_hours) : '…', 'Hours only. Barb checks them before payroll.') + `
+    return hero('sticker', 'green', `Week of ${monthDay(start)}`, w ? hrs(w.total_hours) : '…', 'Hours only. The office checks them before payroll.') + `
       ${chart}<div class="card">${days.map(d => d.row).join('')}</div>
       <div class="wk">${btn('prev-week', 'Last week', 'ghost sm')}${btn('next-week', 'Next week', 'ghost sm', start >= thisWeek)}</div>
-      <p class="muted ctr">Something look wrong? Tell Barb and she can fix it.</p>
+      <p class="muted ctr">Something look wrong? Tell the office and they can fix it.</p>
       ${SP()}${foot('', 'hours')}`;
   },
 
@@ -1026,26 +1029,26 @@ const SCREENS = {
   },
 
   timeoff: () => {
-    const STATUS = { pending: '<span class="pill p-org">Waiting for Barb</span>', approved: "<span class=\"pill p-ok\">OK'd</span>", denied: "<span class=\"pill p-bad\">Not OK'd</span>" };
+    const STATUS = { pending: '<span class="pill p-org">Waiting for the office</span>', approved: "<span class=\"pill p-ok\">OK'd</span>", denied: "<span class=\"pill p-bad\">Not OK'd</span>" };
     const list = ui.me.timeoff.map(t => `<div class="to"><div class="row"><span><b>${dayRange(t.start, t.end)}</b><br>${esc(t.kind_label)}</span>${STATUS[t.status]}</div>${
-      t.note ? `<p class="muted">${esc(t.note)}</p>` : ''}${t.decision_note ? `<p class="muted">Barb: ${esc(t.decision_note)}</p>` : ''}${
+      t.note ? `<p class="muted">${esc(t.note)}</p>` : ''}${t.decision_note ? `<p class="muted">Office: ${esc(t.decision_note)}</p>` : ''}${
       t.status === 'pending' ? `<button class="btn ghost sm" data-act="to-cancel" data-id="${esc(t.id)}">Cancel this request</button>` : ''}</div>`).join('');
-    return hero('envelope-wave', 'green', 'Time off', 'Need a day off?', "Ask here. Barb says OK or not. OK'd days go on the schedule.") + `
+    return hero('envelope-wave', 'green', 'Time off', 'Need a day off?', "Ask here. The office says OK or not. OK'd days go on the schedule.") + `
       ${list ? `<div class="card"><h3>Your requests</h3>${list}</div>` : '<p class="muted">No requests yet.</p>'}
       ${SP()}${foot(btn('to-new', 'Ask for time off'), 'timeoff')}`;
   },
 
   'timeoff-new': () => {
     const t = ui.to;
-    return hero('envelope-list', 'slate', 'Time off', 'Ask for time off', 'Barb gets it right away.') + `
+    return hero('envelope-list', 'slate', 'Time off', 'Ask for time off', 'The office gets it right away.') + `
       <div class="card">
         <label class="fl">First day<input type="date" id="to-start" value="${t.start}" min="${ymd(Date.now())}"></label>
         <label class="fl">Last day<input type="date" id="to-end" value="${t.end}" min="${t.start}"></label>
       </div>
       <div class="lbl">What for?</div>
       <div class="chips">${ui.me.timeoff_kinds.map(k => `<button class="chip ${t.kind === k.id ? 'on' : ''}" data-act="to-kind" data-id="${esc(k.id)}">${esc(k.label)}</button>`).join('')}</div>
-      <textarea id="to-note" maxlength="300" placeholder="Note for Barb (if you want)">${esc(t.note)}</textarea>
-      ${SP()}${foot(btn('tab-timeoff', 'Cancel', 'ghost sm') + btn('to-send', 'Send to Barb', '', !toReady()))}`;
+      <textarea id="to-note" maxlength="300" placeholder="Note for the office (if you want)">${esc(t.note)}</textarea>
+      ${SP()}${foot(btn('tab-timeoff', 'Cancel', 'ghost sm') + btn('to-send', 'Send to the office', '', !toReady()))}`;
   },
 };
 
@@ -1063,7 +1066,13 @@ function countUp(el) {
   (function step(t) { const k = Math.min(1, (t - t0) / 1100); el.textContent = dur(to * (1 - Math.pow(1 - k, 3)) * 60000); if (k < 1 && el.isConnected) requestAnimationFrame(step); })(t0);
 }
 let shown = '', shownAt = 0, enterKey = '', lastMsg = '';
+const viewKey = () => ui.view + (ui.view === 'home' ? (ui.me && ui.me.state) : ui.view === 'snow' ? (ui.snow.loading ? 'l' : 'd') + (ui.snowMap ? 'm' : '') : '');
+// A change of screen cross-fades (where the browser can); a redraw of the same screen is instant.
 function render() {
+  if (enterKey && viewKey() !== enterKey && document.startViewTransition && document.visibilityState === 'visible') document.startViewTransition(paint).ready.catch(() => {}); // a newer change of screen skips this one's fade
+  else paint();
+}
+function paint() {
   const night = isNight(), root = document.documentElement;
   root.classList.toggle('night', night);
   root.classList.toggle('summer', seasonNow() === 'summer');
@@ -1076,7 +1085,7 @@ function render() {
     phone ? `<a class="call" href="tel:${esc(phone)}">Call the office</a>` : ''}</div>`;
   const app = document.getElementById('app');
   app.classList.toggle('full', ui.view === 'snow' && ui.snowMap); // the map screen is exactly one screen tall
-  const key = ui.view + (ui.view === 'home' ? st : ui.view === 'snow' ? (ui.snow.loading ? 'l' : 'd') + (ui.snowMap ? 'm' : '') : '');
+  const key = viewKey();
   const enter = key !== enterKey; enterKey = key;
   app.classList.toggle('enter', enter);
   app.innerHTML = top + SCREENS[ui.view]();
@@ -1140,8 +1149,8 @@ const ACTS = {
   // Directions: draw the way there on our own map. No truck spot, or no way found: the link opens Google Maps, as before.
   'map-route': (el, e) => {
     const d = mapData(), c = cardSite(d), r = geo.ready ? findRoute(d, c) : null;
-    if (!r) return;
-    e.preventDefault(); geo.route = r; if (c.next) geo.sel = { site: c.s.id }; render(); fitRoute(r);
+    if (!r) { ui.err = "Directions aren't ready yet. Try again in a moment."; render(); return; }
+    ui.err = ''; geo.route = r; if (c.next) geo.sel = { site: c.s.id }; render(); fitRoute(r);
   },
   'map-me': () => {
     const d = mapData(), c = cardSite(d); if (!d.me) return;
@@ -1163,11 +1172,12 @@ const ACTS = {
   push: () => turnOnPush(),
 };
 
+document.addEventListener('touchstart', () => {}, { passive: true }); // lets iPhone show a button's pressed look
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled || !ACTS[el.dataset.act]) return;
   // A new screen ignores taps for a moment, so a double tap can't press the button that just appeared under the finger.
-  if (Date.now() - shownAt < 600) return;
+  if (Date.now() - shownAt < 400) return;
   ACTS[el.dataset.act](el, e);
 });
 function onField(e) {

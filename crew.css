@@ -376,3 +376,8 @@ html body .clockscene~.hero.ring::before{content:none}
 .s.full .foot{padding-top:10px}.s.full .tab{min-height:72px}
 @media (prefers-reduced-motion:reduce){.demo{height:auto;display:grid;gap:16px}.d-scene{position:static;opacity:1}.d-finger{opacity:1}}
 .mc-kick{margin-right:96px}
+
+/* screen changes: old screen fades out as the new one fades in; the bottom sheet holds still */
+::view-transition-old(root){animation:vt-out .16s ease both}::view-transition-new(root){animation:vt-in .26s ease both}
+@keyframes vt-out{to{opacity:0}}@keyframes vt-in{from{opacity:0}}
+.foot{view-transition-name:foot}::view-transition-group(foot){animation-duration:.26s}

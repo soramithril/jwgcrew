@@ -16,6 +16,7 @@ const STANDALONE = navigator.standalone === true || matchMedia('(display-mode: s
 const ui = {
   view: 'loading', // old, install, loading, code, names, confirm, tablet, tconfirm, pending, revoked, home, truck, finding, location, away, clockout, break-ask, reason, done, hours, snow, timeoff, timeoff-new
   me: null, names: [], pick: null,
+  testTrucks: null, // a test tablet (marked by the office): the trucks it may switch between
   code: '', setupTrucks: [], tpick: null, // setup: the shop code, and (for a truck tablet) the truck picked
   busy: '', err: '',
   punch: null,     // {kind, id, pos, dist, shiftIn, truck} for the tap in progress
@@ -95,7 +96,8 @@ async function loadMe() {
   if (s === 'revoked') ui.view = 'revoked';
   ui.err = '';
   if (s === 'active' && tablet()) {
-    if (ui.view !== 'snow') { ui.view = 'snow'; ui.snow = { loading: true }; loadSnow(); showMap(true); return; }
+    if (!ui.testTrucks) rpc('tc_test_trucks', { p_device_key: DEVICE }).then(t => { ui.testTrucks = t || []; if (ui.testTrucks.length) render(); }, () => {});
+    if (ui.view !== 'snow' && ui.view !== 'tswitch') { ui.view = 'snow'; ui.snow = { loading: true }; loadSnow(); showMap(true); return; }
   } else if (s === 'active' && setup.includes(ui.view)) ui.view = 'home';
   render();
 }
@@ -825,6 +827,10 @@ const SCREENS = {
     <div class="names">${ui.setupTrucks.map((t, i) => `<button class="who" data-act="tpick" data-i="${i}"><b>${esc(t.name)}</b><span class="sp"></span><span class="muted">${JOB[t.does]}</span></button>`).join('')}</div>
     ${SP()}${foot(btn('names', 'Back', 'ghost sm'))}`,
 
+  tswitch: () => hero('jwg-truck', 'slate', 'Testing', 'Switch this tablet to which truck?', `It is ${esc(ui.me.truck.name)} now. Only this test tablet can switch.`) + `
+    <div class="names">${ui.testTrucks.map((t, i) => `<button class="who${t.id === ui.me.truck.id ? ' on' : ''}" data-act="tswitch-pick" data-i="${i}"><b>${esc(t.name)}</b><span class="sp"></span><span class="muted">${JOB[t.does]}</span></button>`).join('')}</div>
+    ${SP()}${foot(btn('tswitch-back', 'Back', 'ghost sm'))}`,
+
   tconfirm: () => hero('jwg-truck', 'slate', 'Truck tablet', esc(ui.tpick.name), `This tablet will tick ${JOB[ui.tpick.does].toLowerCase()} for this truck.`) + `
     <p class="muted">The office OKs the tablet before it works.</p>
     ${SP()}${foot(btn('tablet', 'Pick a different truck', 'ghost sm') + btn('request-truck', 'Yes, set it up'))}`,
@@ -1084,6 +1090,7 @@ function paint() {
   root.dataset.mood = snowOn ? 'snow' : st === 'on' ? 'on' : st === 'break' ? 'break' : ''; // colours the slow light behind the screen
   const phone = ui.me && ui.me.office_phone;
   const top = `<div class="top"><span class="brand">${tablet() ? esc(ui.me.truck.name) : 'JWG Crew'}</span>${
+    tablet() && ui.testTrucks && ui.testTrucks.length && ui.view === 'snow' ? '<button class="call" data-act="tswitch">Switch truck (test)</button>' : ''}${
     phone ? `<a class="call" href="tel:${esc(phone)}">Call the office</a>` : ''}</div>`;
   const app = document.getElementById('app');
   app.classList.toggle('full', ui.view === 'snow' && ui.snowMap); // the map screen is exactly one screen tall
@@ -1114,6 +1121,13 @@ const ACTS = {
   names: () => { ui.err = ''; clearTimeout(pollTimer); ++meSeq; if (ui.names.length) { ui.view = 'names'; render(); } else showCode(); },
   'code-send': () => sendCode(),
   tablet: () => { ui.err = ''; ui.view = 'tablet'; render(); },
+  tswitch: () => { ui.err = ''; ui.view = 'tswitch'; render(); },
+  'tswitch-back': () => { ui.err = ''; showSnow(); },
+  'tswitch-pick': async el => {
+    const t = ui.testTrucks[el.dataset.i];
+    try { const me = await rpc('tc_test_switch', { p_device_key: DEVICE, p_truck: t.id }); ++meSeq; ui.me = me; } catch (e) { ui.err = e.message; render(); return; }
+    ui.snow = { loading: true }; ui.snowShow = ''; showSnow();
+  },
   tpick: el => { ui.tpick = ui.setupTrucks[el.dataset.i]; ui.view = 'tconfirm'; ui.err = ''; render(); },
   reload: () => { ui.err = ''; render(); loadMe(); },
   request: () => requestSetup('phone'),

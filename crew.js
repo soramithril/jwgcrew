@@ -599,7 +599,12 @@ function fitRoute(r) {
   geo.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 80, bottom: 50, left: 60, right: 60 }, maxZoom: 16, duration: 600 });
 }
 
-const mapToggle = () => split() && ui.snowMap ? '' : `<div class="seg"><button class="${ui.snowMap ? '' : 'on'}" data-act="snow-map" data-v="">List</button><button class="${ui.snowMap ? 'on' : ''}" data-act="snow-map" data-v="1">Map</button></div>`;
+// The list beside the map can be read two ways: your own way first (a tractor's own sites, or what is left for a salt or walks truck),
+// or by area in the order of the book. The choice is remembered on the tablet.
+const myDoes = () => { const st = (ui.snow && ui.snow.my_steps) || []; return tablet() ? ui.me.truck.does : st.includes('plow') ? 'plow' : st[0] || ''; };
+const listBy = () => localStorage.getItem('jwgcrew.listBy') === 'area' ? 'area' : 'own';
+const listToggle = () => `<div class="seg"><button class="${listBy() === 'own' ? 'on' : ''}" data-act="list-by" data-v="own">${['salt', 'walk'].includes(myDoes()) ? "What's left" : 'By tractor'}</button><button class="${listBy() === 'area' ? 'on' : ''}" data-act="list-by" data-v="area">By area</button></div>`;
+const mapToggle = () => split() && ui.snowMap ? listToggle() : `<div class="seg"><button class="${ui.snowMap ? '' : 'on'}" data-act="snow-map" data-v="">List</button><button class="${ui.snowMap ? 'on' : ''}" data-act="snow-map" data-v="1">Map</button></div>`;
 
 // The card at the bottom: one thing at a time, in big type, with big buttons.
 function mapCard(d) {
@@ -649,24 +654,31 @@ function usualLine(s) {
 function mapList(d) {
   if (!d.S) return '';
   const sel = geo.sel && geo.sel.site, far = x => d.me ? metres([d.me.t.lat, d.me.t.lng], x.ll) : 0;
+  const sec = ui.sections, myId = tablet() ? ui.me.truck.id : d.L.my_truck, by = listBy();
   const rank = x => x.left.length ? 0 : x.s.done_at || x.mineDone ? 2 : 1;
   const order = xs => xs.map((x, i) => ({ x, i, r: rank(x), m: far(x) })).sort((p, q) => p.r - q.r || (p.r ? 0 : p.m - q.m) || p.i - q.i).map(o => o.x);
+  const count = (n, of, word) => d.open ? `${n} of ${of} ${word}` : `${of} site${of === 1 ? '' : 's'}`;
   const row = x => {
-    const s = x.s, g = SNOW_GROUPS.find(q => q[0] === s.group);
+    const s = x.s, g = SNOW_GROUPS.find(q => q[0] === s.group), uid = by === 'area' && sec && s.steps.plow.need && sec.map[s.id];
     const pills = STEPS.filter(([k]) => s.steps[k].need).map(([k, name]) => `<i class="st-${k}${s.steps[k].at ? ' y' : ''}">${s.steps[k].at ? DONE_WORD[k] : name}</i>`).join('');
     const now = s.now && s.now.length ? `<em class="ml-now">${esc(s.now[0].truck)} here now</em>` : '';
-    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${now}<span class="ml-steps">${pills}</span></span></button>`;
+    const who = uid ? `<u class="ml-who${uid === myId ? ' me' : ''}">${uid === myId ? 'Yours to plow' : 'Plows: ' + esc(secName(uid))}</u>` : '';
+    const end = s.done_at ? '<span class="ml-end ok"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>'
+      : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
+    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${who}${now}<span class="ml-steps">${pills}</span></span>${end}</button>`;
   };
-  const sec = ui.sections, mySteps = d.S.my_steps || [], myId = tablet() ? ui.me.truck.id : d.L.my_truck;
-  const does = tablet() ? ui.me.truck.does : mySteps.includes('plow') ? 'plow' : mySteps[0] || '';
   let body;
-  if (!sec || !Object.keys(sec.map).length || does === 'salt' || does === 'walk') body = order(d.sites).map(row).join('');
+  if (by === 'area') body = SNOW_GROUPS.map(([g, name, color]) => {
+    const xs = d.sites.filter(x => x.s.group === g);
+    return xs.length ? `<div class="ml-h"><b><span class="sn-dot" style="background:${color}"></span>${esc(name)}</b><span>${count(xs.filter(x => x.s.done_at).length, xs.length, 'done')}</span></div>` + xs.map(row).join('') : '';
+  }).join('');
+  else if (!sec || !Object.keys(sec.map).length || ['salt', 'walk'].includes(myDoes())) body = order(d.sites).map(row).join('');
   else {
     const of = x => sec.map[x.s.id] || '';
     const ids = [...new Set(d.sites.map(of))].sort((p, q) => (q === myId) - (p === myId) || !p - !q || secName(p).localeCompare(secName(q)));
     body = ids.map(id => {
-      const xs = d.sites.filter(x => of(x) === id), done = xs.filter(x => !x.s.steps.plow.need || x.s.steps.plow.at).length;
-      return `<div class="ml-h${id && id === myId ? ' me' : ''}"><b>${id && id === myId ? 'Your sites' : id ? esc(secName(id)) : 'No usual tractor'}</b><span>${d.open ? `${done} of ${xs.length} plowed` : `${xs.length} site${xs.length === 1 ? '' : 's'}`}</span></div>` + order(xs).map(row).join('');
+      const xs = d.sites.filter(x => of(x) === id);
+      return `<div class="ml-h${id && id === myId ? ' me' : ''}"><b>${id && id === myId ? 'Your sites' : id ? esc(secName(id)) : 'No usual tractor'}</b><span>${count(xs.filter(x => !x.s.steps.plow.need || x.s.steps.plow.at).length, xs.length, 'plowed')}</span></div>` + order(xs).map(row).join('');
     }).join('');
   }
   return body ? `<div class="mc-list" id="mc-list">${body}</div>` : '';
@@ -1195,6 +1207,7 @@ const ACTS = {
   names: () => { ui.err = ''; clearTimeout(pollTimer); ++meSeq; if (ui.names.length) { ui.view = 'names'; render(); } else showCode(); },
   'code-send': () => sendCode(),
   tablet: () => { ui.err = ''; ui.view = 'tablet'; render(); },
+  'list-by': el => { localStorage.setItem('jwgcrew.listBy', el.dataset.v); render(); const l = document.getElementById('mc-list'); if (l) l.scrollTop = 0; },
   'sec-edit': el => { ui.secPick = el.dataset.id; ui.err = ''; ui.view = 'section'; render(); },
   'sec-back': () => { ui.err = ''; ui.view = 'snow'; render(); },
   'sec-set': async el => {

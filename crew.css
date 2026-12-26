@@ -391,6 +391,10 @@ html body .clockscene~.hero.ring::before{content:none}
 .ml-steps{display:flex;gap:6px;flex-wrap:wrap}
 .ml-steps i{font-style:normal;font-size:13px;font-weight:800;line-height:1.2;padding:3px 9px;border-radius:99px;border:1.5px solid var(--edge);color:var(--mute)}
 .ml-steps i.y{background:var(--c);border-color:var(--c);color:#fff}
+.ml-who{text-decoration:none;font-size:15px;font-weight:700;color:var(--mute)}.ml-who.me{color:var(--go)}
+.ml-end{flex:none;display:flex;flex-direction:column;align-items:center;gap:1px;font-size:13px;font-weight:800;line-height:1.1;text-align:center;max-width:64px}
+.ml-end.ok{color:var(--go)}.ml-end.need{color:var(--warn)}
+.ml-h b{display:flex;align-items:center;gap:8px}.ml-h .sn-dot{width:12px;height:12px;border-radius:50%;flex:none}
 .ml.ok{opacity:.72}.ml.left{border-color:var(--warn)}
 .ml.on{border-color:var(--go);box-shadow:0 0 0 2px var(--go);opacity:1}
 .ml-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex:none;padding:10px 6px 0;font-size:15px;font-weight:700;color:var(--mute)}

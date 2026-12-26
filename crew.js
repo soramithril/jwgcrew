@@ -83,6 +83,7 @@ async function loadMe() {
   try {
     me = await rpc('tc_me', { p_device_key: DEVICE });
   } catch (e) {
+    if (n !== meSeq) return;
     if (ui.view === 'pending') pollTimer = setTimeout(loadMe, 10000); // keep checking through a bad patch
     ui.err = e.message; render(); return;
   }
@@ -90,7 +91,7 @@ async function loadMe() {
   ui.me = me;
   const s = ui.me.status, setup = ['loading', 'code', 'names', 'confirm', 'tablet', 'tconfirm', 'pending', 'revoked'];
   if (s === 'none') { if (!setup.slice(1, 6).includes(ui.view)) showCode(); return; }
-  if (s === 'pending' && (ui.view === 'loading' || ui.view === 'pending')) { ui.view = 'pending'; pollTimer = setTimeout(loadMe, 10000); }
+  if (s === 'pending' && !setup.slice(1, 6).includes(ui.view)) { ui.view = 'pending'; pollTimer = setTimeout(loadMe, 10000); }
   if (s === 'revoked') ui.view = 'revoked';
   ui.err = '';
   if (s === 'active' && tablet()) {
@@ -273,7 +274,7 @@ async function loadSnow() {
     ui.snow = got;
     if (!ui.snowShow) ui.snowShow = ui.snow.my_steps && ui.snow.my_steps.length ? 'mine' : 'all'; // with a truck, start on what's left for you
     ui.err = '';
-  } catch (e) { ui.err = e.message; }
+  } catch (e) { if (n !== snowSeq || ui.view !== 'snow') return; ui.err = e.message; }
   if (ui.view === 'snow') render();
 }
 
@@ -328,7 +329,7 @@ async function showMap(on) {
 }
 
 async function loadLive() {
-  try { ui.live = await rpc(tablet() ? 'tc_truck_map' : 'tc_live_map', { p_device_key: DEVICE }); geo.got = Date.now(); } catch (e) { ui.err = e.message; }
+  try { ui.live = await rpc(tablet() ? 'tc_truck_map' : 'tc_live_map', { p_device_key: DEVICE }); geo.got = Date.now(); } catch (e) { if (ui.view !== 'snow' || !ui.snowMap) return; ui.err = e.message; }
   if (ui.view === 'snow' && ui.snowMap) render();
 }
 
@@ -581,9 +582,9 @@ function mapCard(d) {
     if (sel.truck && !t) { geo.sel = null; return mapCard(d); }
     const yard = sel.yard ? d.trucks.filter(x => x.yard && !x.me).map(x => x.t.name) : null;
     return `<div class="mc">${err}<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>${yard
-      ? `<div class="mc-kick">At the yard</div><div class="mc-name">${yard.length} trucks parked</div><p class="mc-line">${esc(yard.join(', '))}</p>`
-      : `<div class="mc-kick">${JOB[t.does]} truck</div><div class="mc-name">${esc(t.name)}</div>
-        <p class="mc-line">${t.driving ? `Driving, ${Math.round(t.speed)} km/h` : 'Parked'} · GPS ${mins(t.at) < 2 ? 'just now' : seenAt(t.at)}</p>`}</div>`;
+      ? `<div class="mc-kick">At the yard</div><div class="mc-name">${yard.length} truck${yard.length === 1 ? '' : 's'} parked</div><p class="mc-line">${esc(yard.join(', '))}</p>`
+      : `<div class="mc-kick">${JOB[t.does] ? JOB[t.does] + ' truck' : 'Truck'}</div><div class="mc-name">${esc(t.name)}</div>
+        <p class="mc-line">${t.driving ? `Driving, ${Math.round(t.speed || 0)} km/h` : 'Parked'} · GPS ${mins(t.at) < 2 ? 'just now' : seenAt(t.at)}</p>`}</div>`;
   }
   const c = cardSite(d);
   if (c) {
@@ -614,7 +615,7 @@ function mapView() {
   const d = mapData();
   const head = !d.S || !d.S.callout ? 'Snow map' : !d.open ? 'Last run' : d.mine.length ? (d.leftCount ? `${d.leftCount} left for you` : 'All done for you')
     : `${d.S.sites.filter(s => s.done_at).length} of ${d.S.sites.length} done`;
-  const live = L.live ? '<span class="mp-live">Live</span>' : `<span class="mp-rest">Updated ${time(L.synced_at)}</span>`;
+  const live = L.live ? '<span class="mp-live">Live</span>' : L.synced_at ? `<span class="mp-rest">Updated ${time(L.synced_at)}</span>` : '';
   return `<div class="map-top"><b>${head}</b>${mapToggle()}</div>
     <div class="mapwrap">
       <div id="map-slot" class="map-slot"></div>
@@ -637,7 +638,8 @@ async function sendTimeoff() {
   const t = ui.to;
   ui.err = ''; ui.busy = 'Sending to the office…'; render();
   try {
-    ui.me = await rpc('tc_timeoff_request', { p_device_key: DEVICE, p_start: t.start, p_end: t.end, p_kind: t.kind, p_note: t.note.trim() || null });
+    const me = await rpc('tc_timeoff_request', { p_device_key: DEVICE, p_start: t.start, p_end: t.end, p_kind: t.kind, p_note: t.note.trim() || null });
+    ++meSeq; ui.me = me;
     ui.view = 'timeoff';
   } catch (e) { ui.err = e.message; }
   ui.busy = ''; render();
@@ -646,7 +648,7 @@ async function sendTimeoff() {
 async function cancelTimeoff(id) {
   if (!confirm('Cancel this time off request?')) return;
   ui.err = ''; ui.busy = 'Cancelling…'; render();
-  try { ui.me = await rpc('tc_timeoff_cancel', { p_device_key: DEVICE, p_id: id }); } catch (e) { ui.err = e.message; }
+  try { const me = await rpc('tc_timeoff_cancel', { p_device_key: DEVICE, p_id: id }); ++meSeq; ui.me = me; } catch (e) { ui.err = e.message; }
   ui.busy = ''; render();
 }
 
@@ -959,7 +961,7 @@ const SCREENS = {
     });
     const top = Math.max(8, ...days.map(d => d.total)), today = ymd(Date.now());
     const chart = `<div class="card wkchart" aria-hidden="true">${days.map(d => `<div class="wb ${d.total ? '' : 'none'} ${d.date === today ? 'now' : ''}">
-      <span>${d.total ? hrs(d.total).replace(' ', '').replace('m', '') : ''}</span><div class="wbar"><i style="height:${d.total ? Math.max(6, d.total / top * 100).toFixed(0) : 0}%"></i></div><b>${d.label}</b></div>`).join('')}</div>`;
+      <span>${!d.total ? '' : d.total < 1 ? Math.max(1, Math.round(d.total * 60)) + 'm' : hrs(d.total).replace(' ', '').replace('m', '')}</span><div class="wbar"><i style="height:${d.total ? Math.max(6, d.total / top * 100).toFixed(0) : 0}%"></i></div><b>${d.label}</b></div>`).join('')}</div>`;
     return hero('sticker', 'green', `Week of ${monthDay(start)}`, w ? hrs(w.total_hours) : '…', 'Hours only. The office checks them before payroll.') + `
       ${chart}<div class="card">${days.map(d => d.row).join('')}</div>
       <div class="wk">${btn('prev-week', 'Last week', 'ghost sm')}${btn('next-week', 'Next week', 'ghost sm', start >= thisWeek)}</div>

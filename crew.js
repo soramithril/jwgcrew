@@ -16,6 +16,7 @@ const STANDALONE = navigator.standalone === true || matchMedia('(display-mode: s
 const ui = {
   view: 'loading', // old, install, loading, code, names, confirm, tablet, tconfirm, pending, revoked, home, truck, finding, location, away, clockout, break-ask, reason, done, hours, snow, timeoff, timeoff-new
   me: null, names: [], pick: null,
+  sections: null, secPick: null, // the tractor that usually plows each site: { map: {site: truck}, trucks, can_edit }
   testTrucks: null, // a test tablet (marked by the office): the trucks it may switch between
   code: '', setupTrucks: [], tpick: null, // setup: the shop code, and (for a truck tablet) the truck picked
   busy: '', err: '',
@@ -65,6 +66,9 @@ async function rpc(fn, args) {
 
 // A truck tablet: set up as a truck, not a person. It only ever sees the snow list and map.
 const tablet = () => !!(ui.me && ui.me.truck);
+// A truck tablet, or any wide screen held sideways, shows one screen: the map with the list of sites beside it. Phones keep List | Map.
+const WIDE = matchMedia('(min-width:900px) and (orientation:landscape) and (min-height:600px)');
+const split = () => tablet() || WIDE.matches;
 // Night colours from 5 pm to 7 am, so the screen doesn't glare in a dark cab.
 const isNight = () => { const h = Number(fHm.format(new Date()).slice(0, 2)); return h >= 17 || h < 7; };
 
@@ -97,7 +101,7 @@ async function loadMe() {
   ui.err = '';
   if (s === 'active' && tablet()) {
     if (!ui.testTrucks) rpc('tc_test_trucks', { p_device_key: DEVICE }).then(t => { ui.testTrucks = t || []; if (ui.testTrucks.length) render(); }, () => {});
-    if (ui.view !== 'snow' && ui.view !== 'tswitch') { ui.view = 'snow'; ui.snow = { loading: true }; loadSnow(); showMap(true); return; }
+    if (!['snow', 'tswitch', 'section'].includes(ui.view)) { ui.view = 'snow'; ui.snow = { loading: true }; loadSnow(); showMap(true); return; }
   } else if (s === 'active' && setup.includes(ui.view)) ui.view = 'home';
   render();
 }
@@ -262,14 +266,24 @@ const SNOW_GROUPS = [
 ];
 
 function showSnow() {
-  ui.view = 'snow'; ui.err = ''; if (!ui.snow || !ui.snow.sites) ui.snow = { loading: true }; ui.snowOpen = null; render();
+  ui.view = 'snow'; ui.err = ''; if (!ui.snow || !ui.snow.sites) ui.snow = { loading: true }; ui.snowOpen = null;
+  if (split() && !ui.snowMap) { loadSnow(); showMap(true); return; }
+  render();
   loadSnow();
   if (ui.snowMap) loadLive();
+}
+
+let secAt = 0;
+function loadSections() {
+  if (Date.now() - secAt < 60000) return;
+  secAt = Date.now();
+  rpc('tc_sections', { p_device_key: DEVICE }).then(got => { if (got) { ui.sections = got; if (ui.view === 'snow') render(); } }, () => { secAt = 0; });
 }
 
 let snowSeq = 0;
 async function loadSnow() {
   const n = ++snowSeq;
+  loadSections();
   try {
     const got = (await rpc(tablet() ? 'tc_truck_snow' : 'tc_snow_list', { p_device_key: DEVICE })) || { none: true };
     if (n !== snowSeq) return;
@@ -364,10 +378,11 @@ function geojson(d) {
   const f = (ll, p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll[1], ll[0]] }, properties: p });
   const sites = d.sites.map(x => f(x.ll, { id: x.s.id, name: x.s.name,
     plow: !!x.s.steps.plow.at, walk: !!x.s.steps.walk.at, salt: !!x.s.steps.salt.at,
-    state: x.left.length ? 'need' : x.mineDone || x.s.done_at ? 'done' : 'todo' }));
+    state: x.left.length ? 'need' : x.mineDone || x.s.done_at ? 'done' : 'todo',
+    color: (SNOW_GROUPS.find(q => q[0] === x.s.group) || [])[2] || '#8a94a6' }));
   const yard = d.trucks.filter(x => x.yard && !x.me);
   const trucks = d.trucks.filter(x => !x.yard || x.me).map(x => f([x.t.lat, x.t.lng], {
-    id: x.t.id, me: x.me, stale: x.stale, driving: !!x.t.driving && !x.stale, bearing: x.t.bearing || 0,
+    id: x.t.id, me: x.me, does: x.t.does || '', stale: x.stale, driving: !!x.t.driving && !x.stale, bearing: x.t.bearing || 0,
     label: x.me ? 'You' : `${x.t.name}${x.stale ? ` · ${seenAt(x.t.at)}` : ''}` }));
   if (yard.length) trucks.unshift(f(YARD_PT, { id: 'yard', yard: true, label: `${yard.length} at the yard`, count: String(yard.length) }));
   return { sites: { type: 'FeatureCollection', features: sites }, trucks: { type: 'FeatureCollection', features: trucks } };
@@ -383,12 +398,23 @@ async function svgImage(w, h, body) {
 }
 const truckSvg = fill => `<g stroke="#fff" stroke-width="3.5" stroke-linejoin="round"><rect x="19" y="24" width="26" height="32" rx="5" fill="${fill}"/>
   <path d="M21 24V15q0-8 11-8t11 8v9Z" fill="${fill}"/></g><rect x="25" y="12" width="14" height="7" rx="2.5" fill="#fff" opacity=".9"/>`;
+// Vehicles are round badges in the colour of their job (the list's step colours), with a small picture: a tractor plows,
+// a dump truck salts, a pickup does walks. You are the blue arrow that points the way you are heading.
+const wheel = (x, r, f) => `<circle cx="${x}" cy="${46 - r}" r="${r}" stroke="${f}" stroke-width="2.5"/><circle cx="${x}" cy="${46 - r}" r="${r * .4}" fill="${f}"/>`;
+const GLYPH = {
+  plow: f => `<rect x="19" y="15" width="14" height="16" rx="2.5"/><rect x="31" y="24" width="18" height="9" rx="2.5"/>${wheel(25, 9.5, f)}${wheel(44, 6.5, f)}`,
+  salt: f => `<path d="M11 21h27l-3 16H14Z"/><path d="M39 26h8l5 6v7H39Z"/>${wheel(21, 6, f)}${wheel(44, 6, f)}`,
+  walk: f => `<path d="M11 29h19l4-8h10l4 8h5v9H11Z"/>${wheel(21, 6, f)}${wheel(43, 6, f)}`,
+};
+const badgeSvg = (fill, kind) => `<circle cx="32" cy="32" r="27" fill="${fill}" stroke="#fff" stroke-width="4"/><g fill="#fff">${(GLYPH[kind] || GLYPH.salt)(fill)}</g>`;
+const ME_SVG = `<circle cx="32" cy="32" r="27" fill="${C.me}" stroke="#fff" stroke-width="4"/><path d="M32 12 47 47 32 40 17 47Z" fill="#fff"/>`;
 const CHECK = '<path d="M7 16.5l6 6 12-13" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>';
 
 async function buildLayers() {
   const N = geo.night, m = geo.map, bold = ['Noto Sans Bold'], d = geojson(mapData());
   const halo = N ? '#121924' : '#fff', ring = N ? '#121924' : '#fff';
-  const pics = { 'jwg-truck': await svgImage(64, 64, truckSvg(N ? '#7d93aa' : C.truck)), 'jwg-truck-me': await svgImage(64, 64, truckSvg(C.me)), 'jwg-check': await svgImage(32, 32, CHECK) };
+  const pics = { 'jwg-plow': await svgImage(64, 64, badgeSvg('#d97706', 'plow')), 'jwg-salt': await svgImage(64, 64, badgeSvg('#2f7bff', 'salt')), 'jwg-walk': await svgImage(64, 64, badgeSvg('#7c5cff', 'walk')),
+    'jwg-other': await svgImage(64, 64, badgeSvg(N ? '#5b6f80' : C.truck, 'salt')), 'jwg-me': await svgImage(64, 64, ME_SVG), 'jwg-check': await svgImage(32, 32, CHECK) };
   if (geo.ready || m !== geo.map || m.getSource('sites')) return; // built already, or the map was swapped while the pictures loaded
   for (const k in pics) if (!m.hasImage(k)) m.addImage(k, pics[k], { pixelRatio: 2 });
   m.addSource('sites', { type: 'geojson', data: d.sites });
@@ -411,9 +437,9 @@ async function buildLayers() {
     m.setPaintProperty('site-sel', 'circle-radius', 12 + k * 26); m.setPaintProperty('site-sel', 'circle-opacity', .5 * (1 - k));
   })();
   m.addLayer({ id: 'site', type: 'circle', source: 'sites', paint: {
-    'circle-radius': z(['match', ['get', 'state'], 'need', 8, 'done', 7, 5], ['match', ['get', 'state'], 'need', 14, 'done', 12, 8]),
-    'circle-color': ['match', ['get', 'state'], 'need', C.need, 'done', C.done, C.todo],
-    'circle-stroke-color': ring, 'circle-stroke-width': 2.5 } });
+    'circle-radius': z(['match', ['get', 'state'], 'need', 9, 'done', 7, 6], ['match', ['get', 'state'], 'need', 15, 'done', 12, 10]),
+    'circle-color': ['get', 'color'],
+    'circle-stroke-color': ['match', ['get', 'state'], 'need', N ? '#fff' : '#111', ring], 'circle-stroke-width': ['match', ['get', 'state'], 'need', 4, 2.5] } });
   m.addLayer({ id: 'site-check', type: 'symbol', source: 'sites', filter: ['==', ['get', 'state'], 'done'],
     layout: { 'icon-image': 'jwg-check', 'icon-size': z(.55, .95), 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
   // A dot under the pin for each confirmed step: plow amber, walks purple, salt blue (the list's colours).
@@ -428,13 +454,14 @@ async function buildLayers() {
     paint: { 'text-color': N ? ['match', ['get', 'state'], 'need', '#ffb784', 'done', '#8fe0ae', '#b9c6be'] : ['match', ['get', 'state'], 'need', '#7a2e05', 'done', '#14532d', '#3d4a43'], 'text-halo-color': halo, 'text-halo-width': 2 } });
   m.addLayer({ id: 'truck-me-ring', type: 'circle', source: 'trucks', filter: ['==', ['get', 'me'], true],
     paint: { 'circle-radius': 24, 'circle-color': C.me, 'circle-opacity': .18 } });
-  m.addLayer({ id: 'truck', type: 'circle', source: 'trucks', filter: ['!=', ['get', 'driving'], true], paint: {
+  m.addLayer({ id: 'truck', type: 'circle', source: 'trucks', filter: ['==', ['get', 'yard'], true], paint: {
     'circle-radius': ['case', ['==', ['get', 'me'], true], 14, ['==', ['get', 'yard'], true], 15, 11],
     'circle-color': ['case', ['==', ['get', 'me'], true], C.me, ['==', ['get', 'yard'], true], N ? '#2f6b4a' : '#123d2a', N ? '#5b6f80' : C.truck],
     'circle-opacity': ['case', ['==', ['get', 'stale'], true], .4, 1],
     'circle-stroke-color': N ? '#e8ece9' : '#fff', 'circle-stroke-width': 3 } });
-  m.addLayer({ id: 'truck-icon', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'driving'], true],
-    layout: { 'icon-image': ['case', ['==', ['get', 'me'], true], 'jwg-truck-me', 'jwg-truck'], 'icon-size': big ? 1.9 : 1.5, 'icon-rotate': ['get', 'bearing'],
+  m.addLayer({ id: 'truck-icon', type: 'symbol', source: 'trucks', filter: ['!=', ['get', 'yard'], true],
+    layout: { 'icon-image': ['case', ['==', ['get', 'me'], true], 'jwg-me', ['match', ['get', 'does'], 'plow', 'jwg-plow', 'salt', 'jwg-salt', 'walk', 'jwg-walk', 'jwg-other']],
+      'icon-size': ['case', ['==', ['get', 'me'], true], big ? 1.9 : 1.6, big ? 1.6 : 1.3], 'icon-rotate': ['case', ['==', ['get', 'me'], true], ['get', 'bearing'], 0],
       'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
     paint: { 'icon-opacity': ['case', ['==', ['get', 'stale'], true], .45, 1] } });
   m.addLayer({ id: 'yard-count', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'yard'], true],
@@ -442,7 +469,7 @@ async function buildLayers() {
     paint: { 'text-color': '#fff' } });
   m.addLayer({ id: 'truck-label', type: 'symbol', source: 'trucks',
     layout: { 'text-field': ['get', 'label'], 'text-font': bold, 'text-size': ['case', ['==', ['get', 'me'], true], big ? 24 : 17, big ? 20 : 15],
-      'text-anchor': 'left', 'text-offset': [1.4, 0], 'text-optional': true },
+      'text-anchor': 'left', 'text-offset': [1.7, 0], 'text-optional': true },
     paint: { 'text-color': ['case', ['==', ['get', 'me'], true], N ? '#8ab4ff' : C.me, N ? '#e8ece9' : '#111'], 'text-halo-color': halo, 'text-halo-width': 2.5,
       'text-opacity': ['case', ['==', ['get', 'stale'], true], .6, 1] } });
   // Fat-finger taps: anything within 24 px counts.
@@ -572,7 +599,7 @@ function fitRoute(r) {
   geo.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 80, bottom: 50, left: 60, right: 60 }, maxZoom: 16, duration: 600 });
 }
 
-const mapToggle = () => `<div class="seg"><button class="${ui.snowMap ? '' : 'on'}" data-act="snow-map" data-v="">List</button><button class="${ui.snowMap ? 'on' : ''}" data-act="snow-map" data-v="1">Map</button></div>`;
+const mapToggle = () => split() && ui.snowMap ? '' : `<div class="seg"><button class="${ui.snowMap ? '' : 'on'}" data-act="snow-map" data-v="">List</button><button class="${ui.snowMap ? 'on' : ''}" data-act="snow-map" data-v="1">Map</button></div>`;
 
 // The card at the bottom: one thing at a time, in big type, with big buttons.
 function mapCard(d) {
@@ -596,7 +623,7 @@ function mapCard(d) {
     return `<div class="mc">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
       <div class="mc-kick">${c.next ? 'Next for you' : c.left.length ? 'Needs you' : s.done_at ? 'Done' : 'Site'}${rt ? ` · ${routeText(rt)} by road${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
       <div class="mc-name">${esc(s.name)}</div>
-      <div class="mc-steps">${status}</div>
+      <div class="mc-steps">${status}</div>${usualLine(s)}
       <div class="mc-btns"><button class="btn ghost mc-go" data-act="map-route">Directions</button>${doneBtns}</div></div>`;
   }
   const msg = !d.S ? 'No snow run right now. The map shows where the trucks are.'
@@ -608,17 +635,41 @@ function mapCard(d) {
   return `<div class="mc"><p class="mc-line">${msg}</p></div>`;
 }
 
-// A sideways tablet has room for the list beside the map: every site, what is left for you first (closest first), done ones last.
-// A tap shows the site on the map and in the card. The list is hidden on phones (crew.css).
+// The tractor that usually plows a site (sections). It only orders the list; anyone who plows can tick any site.
+const secName = id => { const t = ui.sections && ui.sections.trucks.find(q => q.id === id); return t ? t.name : 'Another tractor'; };
+function usualLine(s) {
+  const sec = ui.sections, id = sec && sec.map[s.id];
+  if (!sec || !s.steps.plow.need || (!id && !sec.can_edit)) return '';
+  return `<div class="mc-usual"><span>Usual tractor: <b>${id ? esc(secName(id)) : 'none set'}</b></span>${sec.can_edit ? `<button data-act="sec-edit" data-id="${esc(s.id)}">Change</button>` : ''}</div>`;
+}
+
+// The list beside the map (truck tablets, and wide screens held sideways): every site with its steps and who is there now.
+// A plow tractor sees its own sites first, then each other tractor's; everyone else sees what still needs them first, closest first.
+// A tap shows the site on the map and in the card. Phones don't show it (crew.css).
 function mapList(d) {
   if (!d.S) return '';
   const sel = geo.sel && geo.sel.site, far = x => d.me ? metres([d.me.t.lat, d.me.t.lng], x.ll) : 0;
   const rank = x => x.left.length ? 0 : x.s.done_at || x.mineDone ? 2 : 1;
-  const rows = d.sites.map((x, i) => ({ x, i, r: rank(x), m: far(x) })).sort((a, b) => a.r - b.r || (a.r ? 0 : a.m - b.m) || a.i - b.i).map(({ x }) => {
-    const s = x.s, g = SNOW_GROUPS.find(q => q[0] === s.group), word = x.left.length ? 'Needs you' : s.done_at ? 'Done' : x.mineDone ? 'Your part done' : d.open ? 'Not done' : '';
-    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-name">${esc(s.name)}</span><span class="ml-st">${word}</span></button>`;
-  }).join('');
-  return rows ? `<div class="mc-list" id="mc-list">${rows}</div>` : '';
+  const order = xs => xs.map((x, i) => ({ x, i, r: rank(x), m: far(x) })).sort((p, q) => p.r - q.r || (p.r ? 0 : p.m - q.m) || p.i - q.i).map(o => o.x);
+  const row = x => {
+    const s = x.s, g = SNOW_GROUPS.find(q => q[0] === s.group);
+    const pills = STEPS.filter(([k]) => s.steps[k].need).map(([k, name]) => `<i class="st-${k}${s.steps[k].at ? ' y' : ''}">${s.steps[k].at ? DONE_WORD[k] : name}</i>`).join('');
+    const now = s.now && s.now.length ? `<em class="ml-now">${esc(s.now[0].truck)} here now</em>` : '';
+    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${now}<span class="ml-steps">${pills}</span></span></button>`;
+  };
+  const sec = ui.sections, mySteps = d.S.my_steps || [], myId = tablet() ? ui.me.truck.id : d.L.my_truck;
+  const does = tablet() ? ui.me.truck.does : mySteps.includes('plow') ? 'plow' : mySteps[0] || '';
+  let body;
+  if (!sec || !Object.keys(sec.map).length || does === 'salt' || does === 'walk') body = order(d.sites).map(row).join('');
+  else {
+    const of = x => sec.map[x.s.id] || '';
+    const ids = [...new Set(d.sites.map(of))].sort((p, q) => (q === myId) - (p === myId) || !p - !q || secName(p).localeCompare(secName(q)));
+    body = ids.map(id => {
+      const xs = d.sites.filter(x => of(x) === id), done = xs.filter(x => !x.s.steps.plow.need || x.s.steps.plow.at).length;
+      return `<div class="ml-h${id && id === myId ? ' me' : ''}"><b>${id && id === myId ? 'Your sites' : id ? esc(secName(id)) : 'No usual tractor'}</b><span>${d.open ? `${done} of ${xs.length} plowed` : `${xs.length} site${xs.length === 1 ? '' : 's'}`}</span></div>` + order(xs).map(row).join('');
+    }).join('');
+  }
+  return body ? `<div class="mc-list" id="mc-list">${body}</div>` : '';
 }
 
 // Map mode: the map fills the screen. A plain line on top says how much is left; the card at the bottom says what to do.
@@ -843,6 +894,13 @@ const SCREENS = {
   tswitch: () => hero('jwg-truck', 'slate', 'Testing', 'Switch this tablet to which truck?', `It is ${esc(ui.me.truck.name)} now. Only this test tablet can switch.`) + `
     <div class="names">${ui.testTrucks.map((t, i) => `<button class="who${t.id === ui.me.truck.id ? ' on' : ''}" data-act="tswitch-pick" data-i="${i}"><b>${esc(t.name)}</b><span class="sp"></span><span class="muted">${JOB[t.does]}</span></button>`).join('')}</div>
     ${SP()}${foot(btn('tswitch-back', 'Back', 'ghost sm'))}`,
+
+  section: () => {
+    const s = ui.snow && ui.snow.sites && ui.snow.sites.find(x => x.id === ui.secPick), cur = (ui.sections.map[ui.secPick]) || '';
+    return hero('jwg-truck', 'slate', 'Who plows it', esc(s ? s.name : 'This site'), 'Pick the tractor that usually plows this site. Anyone can still tick it.') + `
+    <div class="names">${ui.sections.trucks.map(t => `<button class="who${t.id === cur ? ' on' : ''}" data-act="sec-set" data-v="${esc(t.id)}"><b>${esc(t.name)}</b></button>`).join('')}<button class="who${cur ? '' : ' on'}" data-act="sec-set" data-v=""><b>No usual tractor</b></button></div>
+    ${SP()}${foot(btn('sec-back', 'Back', 'ghost sm'))}`;
+  },
 
   tconfirm: () => hero('jwg-truck', 'slate', 'Truck tablet', esc(ui.tpick.name), `This tablet will tick ${JOB[ui.tpick.does].toLowerCase()} for this truck.`) + `
     <p class="muted">The office OKs the tablet before it works.</p>
@@ -1106,7 +1164,8 @@ function paint() {
     tablet() && ui.testTrucks && ui.testTrucks.length && ui.view === 'snow' ? '<button class="call" data-act="tswitch">Switch truck (test)</button>' : ''}${
     phone ? `<a class="call" href="tel:${esc(phone)}">Call the office</a>` : ''}</div>`;
   const app = document.getElementById('app');
-  app.classList.toggle('full', ui.view === 'snow' && ui.snowMap); // the map screen is exactly one screen tall
+  app.classList.toggle('full', ui.view === 'snow' && ui.snowMap);
+  app.classList.toggle('split', ui.view === 'snow' && ui.snowMap && split()); // the map screen is exactly one screen tall
   const key = viewKey();
   const enter = key !== enterKey; enterKey = key;
   app.classList.toggle('enter', enter);
@@ -1136,6 +1195,12 @@ const ACTS = {
   names: () => { ui.err = ''; clearTimeout(pollTimer); ++meSeq; if (ui.names.length) { ui.view = 'names'; render(); } else showCode(); },
   'code-send': () => sendCode(),
   tablet: () => { ui.err = ''; ui.view = 'tablet'; render(); },
+  'sec-edit': el => { ui.secPick = el.dataset.id; ui.err = ''; ui.view = 'section'; render(); },
+  'sec-back': () => { ui.err = ''; ui.view = 'snow'; render(); },
+  'sec-set': async el => {
+    try { ui.sections = await rpc('tc_section_set', { p_device_key: DEVICE, p_location_id: ui.secPick, p_truck: el.dataset.v || null }); } catch (e) { ui.err = e.message; render(); return; }
+    ui.err = ''; ui.view = 'snow'; render();
+  },
   tswitch: () => { ui.err = ''; ui.view = 'tswitch'; render(); },
   'tswitch-back': () => { ui.err = ''; showSnow(); },
   'tswitch-pick': async el => {

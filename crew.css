@@ -381,15 +381,26 @@ html body .clockscene~.hero.ring::before{content:none}
 ::view-transition-old(root){animation:vt-out .16s ease both}::view-transition-new(root){animation:vt-in .26s ease both}
 @keyframes vt-out{to{opacity:0}}@keyframes vt-in{from{opacity:0}}
 .foot{view-transition-name:foot}::view-transition-group(foot){animation-duration:.26s}
-/* Sideways tablet: the list of sites sits under the card, beside the map, and scrolls on its own. Phones don't show it. */
+/* The list of sites beside the map (truck tablets and wide screens). Phones don't show it. */
 .mc-list{display:none}
+.s.split .mc-list{display:flex;flex-direction:column;gap:8px;flex:none;max-height:36vh;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 2px 8px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+.ml{display:flex;align-items:center;gap:10px;flex:none;min-height:64px;padding:8px 12px;border-radius:18px;border:1px solid var(--edge);background:var(--card);color:var(--ink);text-align:left;width:100%}
+.ml-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.ml-name{font-weight:700;font-size:19px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ml-now{font-style:normal;font-size:15px;font-weight:800;color:var(--go)}
+.ml-steps{display:flex;gap:6px;flex-wrap:wrap}
+.ml-steps i{font-style:normal;font-size:13px;font-weight:800;line-height:1.2;padding:3px 9px;border-radius:99px;border:1.5px solid var(--edge);color:var(--mute)}
+.ml-steps i.y{background:var(--c);border-color:var(--c);color:#fff}
+.ml.ok{opacity:.72}.ml.left{border-color:var(--warn)}
+.ml.on{border-color:var(--go);box-shadow:0 0 0 2px var(--go);opacity:1}
+.ml-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex:none;padding:10px 6px 0;font-size:15px;font-weight:700;color:var(--mute)}
+.ml-h b{font-size:18px;color:var(--ink)}.ml-h.me b{color:var(--go)}
+.mc-usual{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:17px;color:var(--mute);margin:-4px 0 12px}
+.mc-usual b{color:var(--ink)}
+.mc-usual button{min-height:44px;border:1px solid var(--edge);background:var(--ghost);color:var(--ink);border-radius:99px;padding:6px 16px;font-weight:700;font-size:16px}
 @media (min-width:900px) and (orientation:landscape){
   .s.full{grid-template-columns:minmax(0,1fr) 400px;grid-template-rows:auto auto auto minmax(0,1fr) auto;grid-template-areas:"map top" "map head" "map card" "map list" "map foot";overflow:hidden}
-  .mc-list{grid-area:list;display:flex;flex-direction:column;gap:8px;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 2px 8px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
-  .ml{display:flex;align-items:center;gap:10px;flex:none;min-height:60px;padding:8px 12px;border-radius:18px;border:1px solid var(--edge);background:var(--card);color:var(--ink);font-size:19px;text-align:left;width:100%}
-  .ml-name{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ml-st{flex:none;font-size:15px;font-weight:700;color:var(--mute)}
-  .ml.left .ml-st{color:var(--warn)}.ml.ok{opacity:.7}.ml.ok .ml-st{color:var(--go)}
-  .ml.on{border-color:var(--go);box-shadow:0 0 0 2px var(--go)}
+  .s.full .mc-list{grid-area:list;display:flex;flex-direction:column;gap:8px;max-height:none;min-height:0;overflow-y:auto;padding:2px 2px 8px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
   .s.full .mc-btns{flex-direction:row}.s.full .mc-btns .btn{font-size:22px;min-height:68px}
+  .s.full .mc-name{font-size:28px}.s.full .mc-steps{font-size:19px;margin-bottom:8px}
 }

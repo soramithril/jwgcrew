@@ -2,7 +2,7 @@
 // Only the files below are handled. Everything else (Supabase RPCs, /admin/) goes straight to the network.
 // Shell files come from the network first (checked fresh, past the browser's own cache), and from the phone's copy only when
 // there's no signal. So an update shows up the next time the app loads, not two opens later.
-const CACHE = 'jwgcrew-v25';
+const CACHE = 'jwgcrew-v26';
 const SHELL = [
   './', 'index.html', 'crew.css', 'look3d.css', 'scene.css', 'crew.js', 'scene.js', 'route.js', 'roads.json', 'config.js', 'manifest.webmanifest',
   'art/yard.svg', 'art/plow.svg', 'art/salt.svg', 'art/tractor.svg', 'art/clock.svg', 'art/calendar.svg', 'art/pin.svg', 'art/check.svg', 'art/snow.svg', 'art/bin.svg',

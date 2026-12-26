@@ -381,3 +381,15 @@ html body .clockscene~.hero.ring::before{content:none}
 ::view-transition-old(root){animation:vt-out .16s ease both}::view-transition-new(root){animation:vt-in .26s ease both}
 @keyframes vt-out{to{opacity:0}}@keyframes vt-in{from{opacity:0}}
 .foot{view-transition-name:foot}::view-transition-group(foot){animation-duration:.26s}
+/* Sideways tablet: the list of sites sits under the card, beside the map, and scrolls on its own. Phones don't show it. */
+.mc-list{display:none}
+@media (min-width:900px) and (orientation:landscape){
+  .s.full{grid-template-columns:minmax(0,1fr) 400px;grid-template-rows:auto auto auto minmax(0,1fr) auto;grid-template-areas:"map top" "map head" "map card" "map list" "map foot";overflow:hidden}
+  .mc-list{grid-area:list;display:flex;flex-direction:column;gap:8px;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 2px 8px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+  .ml{display:flex;align-items:center;gap:10px;flex:none;min-height:60px;padding:8px 12px;border-radius:18px;border:1px solid var(--edge);background:var(--card);color:var(--ink);font-size:19px;text-align:left;width:100%}
+  .ml-name{flex:1;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ml-st{flex:none;font-size:15px;font-weight:700;color:var(--mute)}
+  .ml.left .ml-st{color:var(--warn)}.ml.ok{opacity:.7}.ml.ok .ml-st{color:var(--go)}
+  .ml.on{border-color:var(--go);box-shadow:0 0 0 2px var(--go)}
+  .s.full .mc-btns{flex-direction:row}.s.full .mc-btns .btn{font-size:22px;min-height:68px}
+}

@@ -608,6 +608,19 @@ function mapCard(d) {
   return `<div class="mc"><p class="mc-line">${msg}</p></div>`;
 }
 
+// A sideways tablet has room for the list beside the map: every site, what is left for you first (closest first), done ones last.
+// A tap shows the site on the map and in the card. The list is hidden on phones (crew.css).
+function mapList(d) {
+  if (!d.S) return '';
+  const sel = geo.sel && geo.sel.site, far = x => d.me ? metres([d.me.t.lat, d.me.t.lng], x.ll) : 0;
+  const rank = x => x.left.length ? 0 : x.s.done_at || x.mineDone ? 2 : 1;
+  const rows = d.sites.map((x, i) => ({ x, i, r: rank(x), m: far(x) })).sort((a, b) => a.r - b.r || (a.r ? 0 : a.m - b.m) || a.i - b.i).map(({ x }) => {
+    const s = x.s, g = SNOW_GROUPS.find(q => q[0] === s.group), word = x.left.length ? 'Needs you' : s.done_at ? 'Done' : x.mineDone ? 'Your part done' : d.open ? 'Not done' : '';
+    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-name">${esc(s.name)}</span><span class="ml-st">${word}</span></button>`;
+  }).join('');
+  return rows ? `<div class="mc-list" id="mc-list">${rows}</div>` : '';
+}
+
 // Map mode: the map fills the screen. A plain line on top says how much is left; the card at the bottom says what to do.
 function mapView() {
   const L = ui.live;
@@ -625,7 +638,7 @@ function mapView() {
       ${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo"><span>${esc(geo.undo.name)} marked ${DONE_WORD[geo.undo.step].toLowerCase()}.</span><button data-act="map-undo">Undo</button></div>` : ''}
       <div class="mp-btns">${d.me ? '<button data-act="map-me">My truck</button>' : ''}<button data-act="map-all">Show all</button></div>
     </div>
-    ${mapCard(d)}`;
+    ${mapCard(d)}${mapList(d)}`;
 }
 
 // ---------- time off ----------
@@ -1097,7 +1110,9 @@ function paint() {
   const key = viewKey();
   const enter = key !== enterKey; enterKey = key;
   app.classList.toggle('enter', enter);
+  const ml = document.getElementById('mc-list'), mlTop = ml ? ml.scrollTop : 0;
   app.innerHTML = top + SCREENS[ui.view]();
+  if (mlTop) { const l = document.getElementById('mc-list'); if (l) l.scrollTop = mlTop; }
   if (enter) {
     const p = app.querySelector('.tabs .pill'); if (p) pillAt = p.style.getPropertyValue('--i');
     if (!CALM.matches) app.querySelectorAll('[data-count]').forEach(countUp);
@@ -1161,6 +1176,11 @@ const ACTS = {
     if (!ui.err) { geo.undo = { id, step, name: s.name, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; render(); setTimeout(render, 2600); }
   },
   'map-undo': async () => { const u = geo.undo; if (!u) return; geo.undo = null; await markStep(u.id, u.step, false); if (ui.err) { geo.undo = { ...u, until: Date.now() + 20000 }; render(); } },
+  'map-pick': el => {
+    const id = el.dataset.id, ll = ui.live && ui.live.sites[id];
+    geo.sel = { site: id }; geo.route = null; ui.err = ''; render();
+    if (ll && geo.map) geo.map.easeTo({ center: [ll[1], ll[0]], zoom: Math.max(geo.map.getZoom(), 14) });
+  },
   'map-close': () => { geo.sel = null; geo.route = null; render(); },
   // Directions: draw the way there on our own map. No truck spot, or no way found: the link opens Google Maps, as before.
   'map-route': (el, e) => {

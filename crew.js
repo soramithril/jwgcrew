@@ -296,7 +296,8 @@ function tickNews(old, got) {
 const toastHtml = () => {
   const live = toasts.filter(t => t.until > Date.now()).slice(-3);
   toasts.length = 0; toasts.push(...live);
-  return ui.view === 'snow' && live.length ? `<div class="toasts" role="status">${live.map(t => `<div class="toast${t.all ? ' all' : ''}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>${esc(t.text)}${t.all ? ' · site done' : ''}</span></div>`).join('')}</div>` : '';
+  setTimeout(() => live.forEach(t => { t.seen = true; }), 0);
+  return ui.view === 'snow' && live.length ? `<div class="toasts" role="status">${live.map(t => `<div class="toast${t.all ? ' all' : ''}${t.seen ? '' : ' in'}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>${esc(t.text)}${t.all ? ' · site done' : ''}</span></div>`).join('')}</div>` : '';
 };
 
 let snowSeq = 0;
@@ -594,7 +595,7 @@ function fitMap(d, first) {
   if (!pts.length) pts.push(YARD_PT);
   const lats = pts.map(p => p[0]), lngs = pts.map(p => p[1]);
   geo.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
-    { padding: { top: 70, bottom: 40, left: 40, right: 40 }, maxZoom: 15, duration: first ? 0 : 600 });
+    { padding: { top: 70, bottom: 40, left: 40, right: 40 }, maxZoom: 15, duration: first ? (CALM.matches ? 0 : 1200) : 600 }); // the first look glides in from the whole town
 }
 
 const fShort = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
@@ -646,15 +647,19 @@ function mapCard(d) {
   if (c) {
     const s = c.s, dist = d.me ? km(metres([d.me.t.lat, d.me.t.lng], c.ll)) : '', rt = routeFor(d, c);
     const status = STEPS.filter(([k]) => s.steps[k].need).map(([k, n]) => `<span class="${s.steps[k].at ? 'y' : ''}">${n}: <b>${s.steps[k].at ? time(s.steps[k].at) : s.steps[k].gps ? `not confirmed · ${esc(s.steps[k].gps.truck)} here ${time(s.steps[k].gps.at)}` : 'not yet'}</b></span>`).join('');
-    const doneBtns = c.left.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
-    return `<div class="mc">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
+    // No run on: your step can still be ticked, and that first tick starts the run for everyone.
+    const start = d.open ? [] : STEPS.filter(([k]) => ((d.S && d.S.my_steps) || []).includes(k) && s.steps[k].need).map(([k]) => k);
+    const fresh = geo.cardShown !== s.id; geo.cardShown = s.id;
+    const doneBtns = (d.open ? c.left : start).map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
+    return `<div class="mc${fresh ? ' pop' : ''}">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
       <div class="mc-kick">${c.next ? 'Next for you' : c.left.length ? 'Needs you' : s.done_at ? 'Done' : 'Site'}${rt ? ` · ${routeText(rt)} by road${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
       <div class="mc-name">${esc(s.name)}</div>
       <div class="mc-steps">${status}</div>${usualLine(s)}
-      ${d.open ? '' : `<p class="mc-note">${d.S.callout ? 'This run is over.' : 'No run is on, so there is nothing to tick yet.'}</p>`}
+      ${d.open ? '' : `<p class="mc-note">${start.length ? 'No run is on. Your tick starts tonight\'s run for everyone.' : d.S.callout ? 'The last run is over.' : 'No run is on.'}</p>`}
       ${doneBtns ? `<div class="mc-btns">${doneBtns}</div>` : ''}
       <button class="mc-dir" data-act="map-route">Directions</button></div>`;
   }
+  geo.cardShown = null;
   if (!d.open) return ''; // no run on: nothing to say, the map and the list are the screen
   const msg = d.mine.length && !d.leftCount ? 'Nothing left for you. Every site has your step done.'
     : d.mine.length ? 'Tap a site to tick it off.'
@@ -703,7 +708,8 @@ function mapList(d) {
       return `<div class="ml-h${id && id === myId ? ' me' : ''}"><b>${id && id === myId ? 'Your sites' : id ? esc(secName(id)) : 'No usual tractor'}</b><span>${count(xs.filter(x => !x.s.steps.plow.need || x.s.steps.plow.at).length, xs.length, 'plowed')}</span></div>` + order(xs).map(row).join('');
     }).join('');
   }
-  return body ? `<div class="mc-list" id="mc-list">${body}</div>` : '';
+  const stag = geo.listFresh; geo.listFresh = false;
+  return body ? `<div class="mc-list${stag ? ' stag' : ''}" id="mc-list">${body}</div>` : '';
 }
 
 // Map mode: the map fills the screen. A plain line on top says how much is left; the card at the bottom says what to do.
@@ -720,7 +726,7 @@ function mapView() {
     <div class="mapwrap">
       <div id="map-slot" class="map-slot"></div>
       <div class="mp-state">${live}</div>
-      ${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo"><span>${esc(geo.undo.name)} marked ${DONE_WORD[geo.undo.step].toLowerCase()}.</span><button data-act="map-undo">Undo</button></div>` : ''}
+      ${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)} marked ${DONE_WORD[geo.undo.step].toLowerCase()}.</span><button data-act="map-undo">Undo</button></div>` : ''}
       <div class="mp-btns">${d.me ? '<button data-act="map-me">My truck</button>' : ''}<button data-act="map-all">Show all</button></div>
     </div>
     ${mapCard(d)}${mapList(d)}`;
@@ -1229,7 +1235,7 @@ const ACTS = {
   names: () => { ui.err = ''; clearTimeout(pollTimer); ++meSeq; if (ui.names.length) { ui.view = 'names'; render(); } else showCode(); },
   'code-send': () => sendCode(),
   tablet: () => { ui.err = ''; ui.view = 'tablet'; render(); },
-  'list-by': el => { localStorage.setItem('jwgcrew.listBy', el.dataset.v); render(); const l = document.getElementById('mc-list'); if (l) l.scrollTop = 0; },
+  'list-by': el => { localStorage.setItem('jwgcrew.listBy', el.dataset.v); geo.listFresh = true; render(); const l = document.getElementById('mc-list'); if (l) l.scrollTop = 0; },
   'sec-edit': el => { ui.secPick = el.dataset.id; ui.err = ''; ui.view = 'section'; render(); },
   'sec-back': () => { ui.err = ''; ui.view = 'snow'; render(); },
   'sec-set': async el => {

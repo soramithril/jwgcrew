@@ -806,8 +806,8 @@ const SCREENS = {
     ${SP()}`,
 
   code: () => hero('shop', 'green', 'Welcome', 'Type the shop code', 'It is posted at the shop. You only do this once.') + `
-    <input class="code" id="code" inputmode="numeric" autocomplete="off" maxlength="6" aria-label="Shop code" value="${esc(ui.code)}">
-    ${SP()}${foot(btn('code-send', 'Next', '', ui.code.replace(/\D/g, '').length !== 6))}`,
+    <input class="code" id="code" inputmode="numeric" autocomplete="off" maxlength="4" aria-label="Shop code" value="${esc(ui.code)}">
+    ${SP()}${foot(btn('code-send', 'Next', '', ui.code.replace(/\D/g, '').length !== 4))}`,
 
   names: () => hero('shop', 'green', 'Welcome', 'Who are you?', 'Tap your own name.') + `
     <div class="names">${ui.names.map((n, i) => `<button class="who" data-act="pick" data-i="${i}"><span class="av">${esc(n.name[0])}</span><b>${esc(n.name)}</b></button>`).join('')}</div>
@@ -1186,7 +1186,7 @@ function onField(e) {
   const id = e.target.id, v = e.target.value;
   if (id === 'code') {
     ui.code = v;
-    document.querySelector('[data-act="code-send"]').disabled = v.replace(/\D/g, '').length !== 6;
+    document.querySelector('[data-act="code-send"]').disabled = v.replace(/\D/g, '').length !== 4;
     return;
   }
   if (id === 'other') {

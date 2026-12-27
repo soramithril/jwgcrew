@@ -280,48 +280,89 @@ function loadSections() {
   rpc('tc_sections', { p_device_key: DEVICE }).then(got => { if (got) { ui.sections = got; if (ui.view === 'snow') render(); } }, () => { secAt = 0; });
 }
 
-// When a refresh shows a step someone else just ticked, everyone sees a short pop-up: "Fat Burger: plowed · Tractor 2 Kevin".
-const toasts = [];
+// Pop-ups live in their own layer over the app, so a redraw of the screen never cuts one off. Each slides in, waits, and slides away.
 const CANT = { plow: "can't plow", walk: "can't do walks", salt: "can't salt" };
-const say = (text, kind = '') => { toasts.push({ text, kind, until: Date.now() + 7000 }); setTimeout(() => { if (ui.view === 'snow') render(); }, 7200); };
+const POP = {
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" aria-hidden="true"><path pathLength="1" d="M12 5v8.500"/><path pathLength="1" d="M12 18.500v.01"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M8 5 4 9l4 4M4 9h9a6 6 0 0 1 0 12h-3"/></svg>',
+};
+const layer = (id, cls) => { let el = document.getElementById(id); if (!el) { el = document.createElement('div'); el.id = id; el.className = cls; el.setAttribute('role', 'status'); document.body.appendChild(el); } return el; };
+function toast({ title, text = '', step = '', icon = 'check', big = false, ms = 7000 }) {
+  if (ui.view !== 'snow') return;
+  const host = layer('toasts', 'toasts'), el = document.createElement('div');
+  el.className = `toast${step ? ' st-' + step : ''} i-${icon}${big ? ' big' : ''}`;
+  el.innerHTML = `<span class="t-ic">${POP[icon]}</span><span class="t-tx"><b>${esc(title)}</b>${text ? `<span>${esc(text)}</span>` : ''}</span>`;
+  while (host.children.length > 2) host.firstElementChild.remove();
+  host.appendChild(el);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms);
+}
 // A short two-note sound and a buzz with a pop-up. Off with the Sound button on the map. The phone only lets sound play after a first tap.
 let actx = null;
 const soundOn = () => localStorage.getItem('jwgcrew.sound') !== '0';
-function ding(low) {
+const TUNES = { news: [784, 1047], low: [523, 392], tick: [659, 784, 1047], all: [523, 659, 784, 1047, 1319] };
+function ding(tune = 'news') {
   if (!soundOn()) return;
-  if (navigator.vibrate) navigator.vibrate(low ? [120, 80, 120] : 80);
+  if (navigator.vibrate) navigator.vibrate(tune === 'low' ? [120, 80, 120] : tune === 'all' ? [60, 60, 60, 60, 160] : 80);
   if (!actx || actx.state !== 'running') return;
-  const t = actx.currentTime;
-  (low ? [523, 392] : [784, 1047]).forEach((hz, i) => {
-    const o = actx.createOscillator(), g = actx.createGain(), at = t + i * .16;
+  const t = actx.currentTime, gap = tune === 'tick' || tune === 'all' ? .1 : .16;
+  TUNES[tune].forEach((hz, i) => {
+    const o = actx.createOscillator(), g = actx.createGain(), at = t + i * gap;
     o.type = 'sine'; o.frequency.value = hz;
     g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(.25, at + .02); g.gain.exponentialRampToValueAtTime(.0001, at + .35);
     o.connect(g); g.connect(actx.destination); o.start(at); o.stop(at + .4);
   });
 }
+
+// When a refresh shows something someone else just did, everyone sees a pop-up: "Fat Burger / Plowed by Tractor 2 Kevin".
+// The first tick of a new run counts too: then everything before it was blank.
 function tickNews(old, got) {
-  if (!old || !old.sites || !got.sites || !old.callout || !got.callout || old.callout.starts_at !== got.callout.starts_at) return;
-  let news = false;
+  if (!old || !old.sites || !got.sites || !got.callout || got.callout.closed_at) return;
+  const same = old.callout && old.callout.starts_at === got.callout.starts_at, news = [];
   for (const s of got.sites) {
-    const o = old.sites.find(q => q.id === s.id); if (!o) continue;
+    const o = same ? old.sites.find(q => q.id === s.id) : { steps: { plow: {}, walk: {}, salt: {} } }; if (!o) continue;
     for (const [k] of STEPS) {
-      const st = s.steps[k];
-      const was = o.steps[k], before = toasts.length;
-      if (st.at && !was.at && !(st.mark && st.mark.mine)) toasts.push({ text: `${s.name}: ${DONE_WORD[k].toLowerCase()}${st.mark && st.mark.by ? ' · ' + st.mark.by : ''}`, all: !!s.done_at && !o.done_at, until: Date.now() + 8000 });
-      if (!st.at && st.skip && !was.skip && !st.skip.mine) toasts.push({ text: `${s.name}: ${CANT[k]} · ${st.skip.reason} · ${st.skip.by}`, kind: 'warn', until: Date.now() + 10000 });
-      if (st.again && st.again.n > (was.again ? was.again.n : 0)) toasts.push({ text: `${s.name}: ${DONE_WORD[k].toLowerCase()} again · ${st.again.list[st.again.list.length - 1].by}`, until: Date.now() + 8000 });
-      if (toasts.length > before) news = true;
+      const st = s.steps[k], was = o.steps[k], by = st.mark && st.mark.by;
+      if (st.at && !was.at && !(st.mark && st.mark.mine)) news.push(s.done_at && !o.done_at
+        ? { title: `${s.name} is all done`, text: `${DONE_WORD[k]}${by ? ' by ' + by : ''} · ${got.sites.filter(x => x.done_at).length} of ${got.sites.length} sites finished`, step: k, big: true }
+        : { title: s.name, text: `${DONE_WORD[k]}${by ? ' by ' + by : ''}`, step: k });
+      if (!st.at && was.at && !(was.mark && was.mark.wait)) news.push({ title: s.name, text: `Not ${DONE_WORD[k].toLowerCase()} after all. Someone took it back.`, icon: 'undo' });
+      if (!st.at && st.skip && !was.skip && !st.skip.mine) news.push({ title: `${s.name}: ${CANT[k]}`, text: `${st.skip.reason} · ${st.skip.by}`, icon: 'warn', ms: 10000 });
+      if (st.again && st.again.n > (was.again ? was.again.n : 0) && was.at) news.push({ title: s.name, text: `${DONE_WORD[k]} again by ${st.again.list[st.again.list.length - 1].by}`, step: k });
     }
   }
-  if (news) ding();
-  if (toasts.length) setTimeout(() => { if (ui.view === 'snow') render(); }, 10200);
+  if (!news.length) return;
+  ding();
+  news.slice(-3).forEach((n, i) => setTimeout(() => toast(n), i * 350));
 }
-const toastHtml = () => {
-  const live = toasts.filter(t => t.until > Date.now()).slice(-3);
-  toasts.length = 0; toasts.push(...live);
-  setTimeout(() => live.forEach(t => { t.seen = true; }), 0);
-  return ui.view === 'snow' && live.length ? `<div class="toasts" role="status">${live.map(t => `<div class="toast${t.all ? ' all' : ''}${t.kind ? ' ' + t.kind : ''}${t.seen ? '' : ' in'}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>${esc(t.text)}${t.all ? ' · site done' : ''}</span></div>`).join('')}</div>` : '';
-};
+
+// Your own tick: your machine drives across and clears (or salts) the strip, the check lands, and the bar fills one more.
+// It sits over the screen without blocking it: a tap goes straight through.
+const CHEER = { plow: ['Plowed!', 'plowed'], walk: ['Walks done!', 'walks done'], salt: ['Salted!', 'salted'] };
+let cheerTimer = null;
+function cheer(id, step) {
+  const S = ui.snow, site = S && S.sites && S.sites.find(x => x.id === id); if (!site) return;
+  const sec = ui.sections, myId = tablet() ? ui.me.truck.id : ui.live && ui.live.my_truck, own = step === 'plow' && sec && sec.map[id] === myId;
+  const pool = S.sites.filter(x => x.steps[step].need && (!own || sec.map[x.id] === myId)), n = pool.filter(x => x.steps[step].at).length, left = pool.length - n;
+  const all = !left, half = n > 1 && n === Math.ceil(pool.length / 2);
+  const line = all ? (own ? 'All of yours are done. Great work!' : 'That was the last one. Great work!') : left === 1 ? 'Just one to go' : n === 1 ? 'First one done' : half ? `Halfway there, ${left} to go` : `${left} to go`;
+  const color = { plow: '#f59e0b', walk: '#8b5cf6', salt: '#3b82f6' }[step], bits = all ? 44 : 20;
+  // Snow for plow and walks, salt grains for salt; the last site of the night gets every colour.
+  const bit = i => {
+    const a = (i / bits) * 6.283 + Math.random() * .3, r = (all ? 170 : 120) + Math.random() * 90;
+    return `<i style="--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r * .8)}px;--s:${6 + Math.round(Math.random() * 8)}px;--w:${(Math.random() * .14).toFixed(2)}s;background:${all ? ['#f59e0b', '#8b5cf6', '#3b82f6', '#34d399', '#fff'][i % 5] : i % 3 ? '#fff' : color}"></i>`;
+  };
+  const el = layer('cheer', 'cheer');
+  clearTimeout(cheerTimer);
+  el.innerHTML = `<div class="ch st-${step}${all ? ' all' : ''}"><div class="ch-bits">${Array.from({ length: bits }, (_, i) => bit(i)).join('')}</div>
+    <div class="ch-road"><b></b><svg class="ch-car" viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(90 32 32)">${VEHICLE[step](color)}</g></svg></div>
+    <div class="ch-ok">${POP.check}</div>
+    <div class="ch-word">${CHEER[step][0]}</div><div class="ch-site">${esc(site.name)}</div>
+    <div class="ch-bar"><i style="--a:${((n - 1) / pool.length).toFixed(3)};--b:${(n / pool.length).toFixed(3)}"></i></div>
+    <div class="ch-line"><span>${n} of ${pool.length} ${CHEER[step][1]}</span><b>${line}</b></div></div>`;
+  cheerTimer = setTimeout(() => { el.innerHTML = ''; }, all ? 4200 : 2600);
+  ding(all ? 'all' : 'tick');
+}
 
 // A tick pressed with no signal is kept on the device and sent by itself when the signal is back, with the time of the press.
 const QKEY = 'jwgcrew.queue';
@@ -375,23 +416,35 @@ async function markStep(id, step, on) {
   ui.busy = 'Saving…'; render();
   try {
     if (on && navigator.onLine === false) throw new Error(NO_SIGNAL);
-    const got = await rpc(markFn(), { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); ++snowSeq; ui.snow = applyQueue(got); ui.markAt = Date.now(); if (on) ui.pop = id + step;
+    const got = await rpc(markFn(), { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); ++snowSeq; ui.snow = applyQueue(got); ui.markAt = Date.now(); if (on) { ui.pop = id + step; cheer(id, step); }
   } catch (e) {
     if (on && e.message === NO_SIGNAL && ui.snow && ui.snow.sites) {
-      setQueue([...queue().filter(q => !same(q)), { id, step, at: new Date().toISOString() }]); applyQueue(ui.snow); ui.markAt = Date.now();
-      say('No signal. Saved on this device. It sends by itself when the signal is back.', 'warn');
+      setQueue([...queue().filter(q => !same(q)), { id, step, at: new Date().toISOString() }]); applyQueue(ui.snow); ui.markAt = Date.now(); cheer(id, step);
+      toast({ title: 'No signal', text: 'Saved on this device. It sends by itself later.', icon: 'warn' });
     } else ui.err = e.message;
   }
   ui.busy = ''; render(); ui.pop = null;
 }
 
-// "Can't do it" (skip, with a reason), taking that back (unskip), or a second pass (again).
+// "Can't do it" (skip, with a reason) and a second pass (again), and taking each back (unskip, unagain).
 async function snowAct(id, step, kind, reason) {
   ui.err = ''; ui.busy = 'Saving…'; render();
   let ok = false;
   try { const got = await rpc('tc_snow_act', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_kind: kind, p_reason: reason || null }); ++snowSeq; ui.snow = applyQueue(got); ok = true; } catch (e) { ui.err = e.message; }
   ui.busy = ''; render();
   return ok;
+}
+
+// Undo, the one way for all of it: a tick, a second pass, or a "can't do it". Anyone whose vehicle does the step can.
+async function takeBack(id, step, kind) {
+  const x = ui.snow.sites.find(y => y.id === id);
+  if (kind === 'tick') await markStep(id, step, false); else await snowAct(id, step, kind === 'skip' ? 'unskip' : 'unagain');
+  if (ui.err) return false;
+  layer('cheer', 'cheer').innerHTML = '';
+  if (geo.undo && geo.undo.id === id) geo.undo = null;
+  toast({ title: x.name, text: kind === 'skip' ? 'Back on the list' : `Undone. No longer marked ${DONE_WORD[step].toLowerCase()}${kind === 'again' ? ' again' : ''}.`, icon: 'undo', ms: 4000 });
+  render();
+  return true;
 }
 
 // ---------- live map (Snow sites tab) ----------
@@ -448,7 +501,7 @@ function track() {
   for (const x of d.sites) { const m = metres(p, x.ll); if (m <= HERE_M && (!best || m < best.m)) best = { x, m }; }
   if (was && (best ? best.x.s.id !== was.id : metres(p, was.ll) > GONE_M)) {
     const x = d.sites.find(q => q.s.id === was.id);
-    if (x && x.left.length) { geo.ask = { id: was.id, step: x.left[0], until: Date.now() + 15 * 60000 }; geo.skip = null; ding(true); }
+    if (x && x.left.length) { geo.ask = { id: was.id, step: x.left[0], until: Date.now() + 15 * 60000 }; geo.skip = null; ding('low'); }
     geo.here = null;
   }
   const slow = !d.me.t.driving || (d.me.t.speed || 0) < 15; // driving past a site is not arriving
@@ -755,6 +808,18 @@ function mapCard(d) {
         <div class="mc-why">${SKIP_WHY.map(r => `<button class="btn sm ghost" data-act="skip-pick" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>`;
     }
   }
+  // Taking back a tick asks once, because it changes the board for everyone.
+  if (geo.unask) {
+    const { id, step: k, kind } = geo.unask, x = d.sites.find(q => q.s.id === id), st = x && x.s.steps[k];
+    if (!d.open || !st || !(kind === 'again' ? st.again : st.at)) geo.unask = null;
+    else {
+      const last = kind === 'again' ? st.again.list[st.again.list.length - 1] : st.mark, word = DONE_WORD[k].toLowerCase() + (kind === 'again' ? ' again' : '');
+      const fresh = geo.cardShown !== 'un' + id; geo.cardShown = 'un' + id;
+      return `<div class="mc${fresh ? ' pop' : ''}">${err}<div class="mc-kick">Undo</div><div class="mc-name">${esc(x.s.name)}</div>
+        <p class="mc-note">Marked ${word}${last ? ` by ${last.mine ? 'you' : esc(last.by)} at ${time(last.at)}` : ''}. Undo it for everyone?</p>
+        <div class="mc-btns"><button class="btn mc-done" data-act="un-go">Yes, undo it</button><button class="btn ghost mc-no" data-act="un-keep">Keep it</button></div></div>`;
+    }
+  }
   // You drove away from a site with your step not ticked.
   if (geo.ask) {
     const x = d.sites.find(q => q.s.id === geo.ask.id), k = geo.ask.step;
@@ -775,8 +840,9 @@ function mapCard(d) {
     const start = d.open ? [] : STEPS.filter(([k]) => ((d.S && d.S.my_steps) || []).includes(k) && s.steps[k].need).map(([k]) => k);
     const fresh = geo.cardShown !== s.id; geo.cardShown = s.id;
     const here = geo.here && geo.here.id === s.id;
-    const can = d.open ? c.todo : start, cant = can.find(k => !s.steps[k].skip), mySkip = can.find(k => s.steps[k].skip && s.steps[k].skip.mine);
+    const can = d.open ? c.todo : start, cant = can.find(k => !s.steps[k].skip), skipped = can.find(k => s.steps[k].skip);
     const again = d.open ? d.mine.filter(k => s.steps[k].need && s.steps[k].at && !(s.steps[k].mark && s.steps[k].mark.wait)) : [];
+    const ticked = d.open ? d.mine.filter(k => s.steps[k].need && s.steps[k].at) : []; // your step, whoever ticked it
     const edit = ui.sections && ui.sections.can_edit;
     const note = s.note || edit ? `<div class="mc-usual mc-sn"><span>${s.note ? `Note: <b>${esc(s.note)}</b>` : 'No note for this site'}</span>${edit ? `<button data-act="note-edit" data-id="${esc(s.id)}">${s.note ? 'Change' : 'Add a note'}</button>` : ''}</div>` : '';
     const doneBtns = can.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
@@ -788,7 +854,8 @@ function mapCard(d) {
       ${doneBtns ? `<div class="mc-btns">${doneBtns}</div>` : ''}
       <div class="mc-small">${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
         cant ? `<button class="mc-dir" data-act="skip-ask" data-id="${esc(s.id)}" data-step="${cant}">Can't do it</button>` : ''}${
-        mySkip ? `<button class="mc-dir" data-act="skip-undo" data-id="${esc(s.id)}" data-step="${mySkip}">Take back "can't do it"</button>` : ''}<button class="mc-dir" data-act="map-route">Directions</button></div></div>`;
+        skipped ? `<button class="mc-dir" data-act="skip-undo" data-id="${esc(s.id)}" data-step="${skipped}">Undo "can't do it"</button>` : ''}${
+        ticked.map(k => `<button class="mc-dir" data-act="un-ask" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>Undo ${DONE_WORD[k].toLowerCase()}${s.steps[k].again ? ' again' : ''}</button>`).join('')}<button class="mc-dir" data-act="map-route">Directions</button></div></div>`;
   }
   geo.cardShown = null;
   if (!d.open) return ''; // no run on: nothing to say, the map and the list are the screen
@@ -869,7 +936,7 @@ function mapView() {
     <div class="mapwrap">
       <div id="map-slot" class="map-slot"></div>
       <div class="mp-state">${live}${queue().length ? `<span class="mp-wait">${queue().length} tick${queue().length === 1 ? '' : 's'} waiting for signal</span>` : ''}</div>
-      ${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)} marked ${DONE_WORD[geo.undo.step].toLowerCase()}.</span><button data-act="map-undo">Undo</button></div>` : ''}
+      ${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)}: ${geo.undo.kind === 'skip' ? CANT[geo.undo.step] : DONE_WORD[geo.undo.step].toLowerCase() + (geo.undo.kind === 'again' ? ' again' : '')}</span><button data-act="map-undo">Undo</button></div>` : ''}
       <div class="mp-btns">${d.me ? '<button data-act="map-me">My truck</button>' : ''}<button data-act="map-all">Show all</button><button data-act="sound" aria-pressed="${soundOn()}">Sound ${soundOn() ? 'on' : 'off'}</button></div>
     </div>
     ${mapCard(d)}${mapList(d)}`;
@@ -1260,13 +1327,13 @@ const SCREENS = {
       const gs = sites.filter(s => s.group === g);
       const rows = gs.filter(show).map(s => {
         const cells = STEPS.map(([k, label]) => {
-          const st = s.steps[k], can = mine.includes(k) && st.need, m = st.mark;
+          const st = s.steps[k], can = mine.includes(k) && st.need;
           const seen = st.need && !st.at && st.gps; // a truck stopped here, but nobody has pressed the button
-          const val = !st.need ? 'Not needed' : st.at ? time(st.at) + (st.again ? ` +${st.again.n}` : '') : st.skip ? `Can't: ${esc(st.skip.reason)}` : can ? 'Tap if done' : seen ? 'Not confirmed' : idle ? '–' : 'Not yet';
+          const val = !st.need ? 'Not needed' : ui.unmark === s.id + k ? 'Tap again to undo' : st.at ? time(st.at) + (st.again ? ` +${st.again.n}` : '') : st.skip ? `Can't: ${esc(st.skip.reason)}` : can ? 'Tap if done' : seen ? 'Not confirmed' : idle ? '–' : 'Not yet';
           const cls = `sn-step st-${k} ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}${seen ? ' seen' : ''}${ui.pop === s.id + k ? ' hit' : ''}`;
           const inner = `<span>${label}</span><b>${val}</b>${seen ? `<em>${esc(st.gps.truck)} here ${time(st.gps.at)}</em>` : ''}`;
-          // Only a press ticks a step. Your own tick can be undone; other people's can't.
-          if (can && (!st.at || (m && m.mine))) return `<button class="${cls}" data-act="mark" data-id="${esc(s.id)}" data-step="${k}" data-on="${st.at ? '' : '1'}">${inner}</button>`;
+          // Only a press ticks a step. A ticked one takes two taps to undo, so a bump can't.
+          if (can) return `<button class="${cls}" data-act="mark" data-id="${esc(s.id)}" data-step="${k}" data-on="${st.at ? '' : '1'}">${inner}</button>`;
           return `<div class="${cls}">${inner}</div>`;
         }).join('');
         const p = s.steps.plow.at, sa = s.steps.salt.at;
@@ -1360,7 +1427,8 @@ function paint() {
   const enter = key !== enterKey; enterKey = key;
   app.classList.toggle('enter', enter);
   const ml = document.getElementById('mc-list'), mlTop = ml ? ml.scrollTop : 0;
-  app.innerHTML = top + SCREENS[ui.view]() + toastHtml();
+  app.innerHTML = top + SCREENS[ui.view]();
+  if (ui.view !== 'snow') for (const id of ['toasts', 'cheer']) { const l = document.getElementById(id); if (l) l.innerHTML = ''; }
   if (mlTop) { const l = document.getElementById('mc-list'); if (l) l.scrollTop = mlTop; }
   if (enter) {
     const p = app.querySelector('.tabs .pill'); if (p) pillAt = p.style.getPropertyValue('--i');
@@ -1429,21 +1497,26 @@ const ACTS = {
   'map-done': async el => {
     const { id, step } = el.dataset, s = ui.snow.sites.find(x => x.id === id);
     await markStep(id, step, true);
-    if (!ui.err) { geo.undo = { id, step, name: s.name, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; geo.skip = null; if (geo.ask && geo.ask.id === id) geo.ask = null; render(); setTimeout(render, 2600); }
+    if (!ui.err) { geo.undo = { id, step, name: s.name, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; geo.skip = null; geo.unask = null; if (geo.ask && geo.ask.id === id) geo.ask = null; render(); setTimeout(render, 2600); }
   },
   'ask-no': () => { geo.ask = null; render(); },
   'skip-ask': el => { geo.skip = { id: el.dataset.id, step: el.dataset.step }; ui.err = ''; render(); },
   'skip-back': () => { geo.skip = null; ui.err = ''; render(); },
   'skip-pick': async el => {
     const k = geo.skip; if (!k) return;
+    const x = ui.snow.sites.find(y => y.id === k.id);
     if (!(await snowAct(k.id, k.step, 'skip', el.dataset.r))) return;
     geo.skip = null; geo.sel = null; if (geo.ask && geo.ask.id === k.id) geo.ask = null;
-    say("Marked as can't do it. Everyone can see it.", 'warn'); render();
+    geo.undo = { id: k.id, step: k.step, kind: 'skip', name: x.name, at: Date.now(), until: Date.now() + 20000 };
+    toast({ title: `${x.name}: ${CANT[k.step]}`, text: 'Everyone can see it.', icon: 'warn' }); render(); setTimeout(render, 2600);
   },
-  'skip-undo': el => snowAct(el.dataset.id, el.dataset.step, 'unskip'),
+  'skip-undo': el => takeBack(el.dataset.id, el.dataset.step, 'skip'),
+  'un-ask': el => { const { id, step } = el.dataset, x = ui.snow.sites.find(y => y.id === id); geo.unask = { id, step, kind: x.steps[step].again ? 'again' : 'tick' }; ui.err = ''; render(); },
+  'un-keep': () => { geo.unask = null; ui.err = ''; render(); },
+  'un-go': async () => { const u = geo.unask; if (u && await takeBack(u.id, u.step, u.kind)) { geo.unask = null; geo.sel = { site: u.id }; render(); } },
   'again-do': async el => {
     const { id, step } = el.dataset, x = ui.snow.sites.find(y => y.id === id);
-    if (await snowAct(id, step, 'again')) { geo.undo = { at: Date.now(), until: 0 }; say(`${x.name}: ${DONE_WORD[step].toLowerCase()} again.`); render(); setTimeout(render, 2600); }
+    if (await snowAct(id, step, 'again')) { geo.undo = { id, step, kind: 'again', name: x.name, at: Date.now(), until: Date.now() + 20000 }; toast({ title: x.name, text: `${DONE_WORD[step]} again`, step }); ding('tick'); render(); setTimeout(render, 2600); }
   },
   sound: () => { localStorage.setItem('jwgcrew.sound', soundOn() ? '0' : '1'); render(); ding(); },
   'note-edit': el => { const x = ui.snow.sites.find(y => y.id === el.dataset.id); ui.noteFor = x.id; ui.noteText = x.note || ''; ui.err = ''; ui.view = 'sitenote'; render(); },
@@ -1453,7 +1526,7 @@ const ACTS = {
     try { await rpc('tc_site_note_set', { p_device_key: DEVICE, p_location_id: ui.noteFor, p_note: ui.noteText }); ui.view = 'snow'; } catch (e) { ui.err = e.message; }
     ui.busy = ''; render(); if (ui.view === 'snow') loadSnow();
   },
-  'map-undo': async () => { const u = geo.undo; if (!u) return; geo.undo = null; await markStep(u.id, u.step, false); if (ui.err) { geo.undo = { ...u, until: Date.now() + 20000 }; render(); } },
+  'map-undo': async () => { const u = geo.undo; if (!u) return; geo.undo = null; if (!(await takeBack(u.id, u.step, u.kind || 'tick'))) { geo.undo = { ...u, until: Date.now() + 20000 }; render(); } },
   'map-pick': el => {
     const id = el.dataset.id, ll = ui.live && ui.live.sites[id];
     geo.sel = { site: id }; geo.route = null; ui.err = ''; render();
@@ -1477,7 +1550,13 @@ const ACTS = {
   'snow-open': el => { ui.snowOpen = ui.snowOpen === el.dataset.id ? null : el.dataset.id; render(); },
   season: el => { localStorage.setItem('jwgcrew.season', el.dataset.v || ''); render(); },
   look: el => { localStorage.setItem('jwgcrew.plain', el.dataset.v || ''); render(); },
-  mark: el => { if (Date.now() - (ui.markAt || 0) < 2500) return; markStep(el.dataset.id, el.dataset.step, !!el.dataset.on); },
+  mark: el => {
+    if (Date.now() - (ui.markAt || 0) < 2500) return;
+    const { id, step, on } = el.dataset, key = id + step;
+    if (on) return markStep(id, step, true);
+    if (ui.unmark === key) { ui.unmark = null; return takeBack(id, step, 'tick'); }
+    ui.unmark = key; render(); setTimeout(() => { if (ui.unmark === key) { ui.unmark = null; render(); } }, 4000);
+  },
   'tab-timeoff': () => { ui.err = ''; ui.view = 'timeoff'; render(); loadMe(); },
   'to-new': () => newTimeoff(),
   'to-kind': el => { ui.to.kind = el.dataset.id; render(); },

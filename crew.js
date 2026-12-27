@@ -101,7 +101,7 @@ async function loadMe() {
   ui.err = '';
   if (s === 'active' && tablet()) {
     if (!ui.testTrucks) rpc('tc_test_trucks', { p_device_key: DEVICE }).then(t => { ui.testTrucks = t || []; if (ui.testTrucks.length) render(); }, () => {});
-    if (!['snow', 'tswitch', 'section'].includes(ui.view)) { ui.view = 'snow'; ui.snow = { loading: true }; loadSnow(); showMap(true); return; }
+    if (!['snow', 'tswitch', 'section', 'sitenote'].includes(ui.view)) { ui.view = 'snow'; ui.snow = { loading: true }; loadSnow(); showMap(true); return; }
   } else if (s === 'active' && setup.includes(ui.view)) ui.view = 'home';
   render();
 }
@@ -282,33 +282,81 @@ function loadSections() {
 
 // When a refresh shows a step someone else just ticked, everyone sees a short pop-up: "Fat Burger: plowed · Tractor 2 Kevin".
 const toasts = [];
+const CANT = { plow: "can't plow", walk: "can't do walks", salt: "can't salt" };
+const say = (text, kind = '') => { toasts.push({ text, kind, until: Date.now() + 7000 }); setTimeout(() => { if (ui.view === 'snow') render(); }, 7200); };
+// A short two-note sound and a buzz with a pop-up. Off with the Sound button on the map. The phone only lets sound play after a first tap.
+let actx = null;
+const soundOn = () => localStorage.getItem('jwgcrew.sound') !== '0';
+function ding(low) {
+  if (!soundOn()) return;
+  if (navigator.vibrate) navigator.vibrate(low ? [120, 80, 120] : 80);
+  if (!actx || actx.state !== 'running') return;
+  const t = actx.currentTime;
+  (low ? [523, 392] : [784, 1047]).forEach((hz, i) => {
+    const o = actx.createOscillator(), g = actx.createGain(), at = t + i * .16;
+    o.type = 'sine'; o.frequency.value = hz;
+    g.gain.setValueAtTime(.0001, at); g.gain.exponentialRampToValueAtTime(.25, at + .02); g.gain.exponentialRampToValueAtTime(.0001, at + .35);
+    o.connect(g); g.connect(actx.destination); o.start(at); o.stop(at + .4);
+  });
+}
 function tickNews(old, got) {
   if (!old || !old.sites || !got.sites || !old.callout || !got.callout || old.callout.starts_at !== got.callout.starts_at) return;
+  let news = false;
   for (const s of got.sites) {
     const o = old.sites.find(q => q.id === s.id); if (!o) continue;
     for (const [k] of STEPS) {
       const st = s.steps[k];
-      if (st.at && !o.steps[k].at && !(st.mark && st.mark.mine)) toasts.push({ text: `${s.name}: ${DONE_WORD[k].toLowerCase()}${st.mark && st.mark.by ? ' · ' + st.mark.by : ''}`, all: !!s.done_at && !o.done_at, until: Date.now() + 8000 });
+      const was = o.steps[k], before = toasts.length;
+      if (st.at && !was.at && !(st.mark && st.mark.mine)) toasts.push({ text: `${s.name}: ${DONE_WORD[k].toLowerCase()}${st.mark && st.mark.by ? ' · ' + st.mark.by : ''}`, all: !!s.done_at && !o.done_at, until: Date.now() + 8000 });
+      if (!st.at && st.skip && !was.skip && !st.skip.mine) toasts.push({ text: `${s.name}: ${CANT[k]} · ${st.skip.reason} · ${st.skip.by}`, kind: 'warn', until: Date.now() + 10000 });
+      if (st.again && st.again.n > (was.again ? was.again.n : 0)) toasts.push({ text: `${s.name}: ${DONE_WORD[k].toLowerCase()} again · ${st.again.list[st.again.list.length - 1].by}`, until: Date.now() + 8000 });
+      if (toasts.length > before) news = true;
     }
   }
-  if (toasts.length) setTimeout(() => { if (ui.view === 'snow') render(); }, 8200);
+  if (news) ding();
+  if (toasts.length) setTimeout(() => { if (ui.view === 'snow') render(); }, 10200);
 }
 const toastHtml = () => {
   const live = toasts.filter(t => t.until > Date.now()).slice(-3);
   toasts.length = 0; toasts.push(...live);
   setTimeout(() => live.forEach(t => { t.seen = true; }), 0);
-  return ui.view === 'snow' && live.length ? `<div class="toasts" role="status">${live.map(t => `<div class="toast${t.all ? ' all' : ''}${t.seen ? '' : ' in'}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>${esc(t.text)}${t.all ? ' · site done' : ''}</span></div>`).join('')}</div>` : '';
+  return ui.view === 'snow' && live.length ? `<div class="toasts" role="status">${live.map(t => `<div class="toast${t.all ? ' all' : ''}${t.kind ? ' ' + t.kind : ''}${t.seen ? '' : ' in'}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>${esc(t.text)}${t.all ? ' · site done' : ''}</span></div>`).join('')}</div>` : '';
 };
+
+// A tick pressed with no signal is kept on the device and sent by itself when the signal is back, with the time of the press.
+const QKEY = 'jwgcrew.queue';
+const queue = () => { try { return JSON.parse(localStorage.getItem(QKEY)) || []; } catch (e) { return []; } };
+const setQueue = q => localStorage.setItem(QKEY, JSON.stringify(q));
+const markFn = () => tablet() ? 'tc_truck_mark' : 'tc_snow_mark';
+function applyQueue(S) {
+  if (!S || !S.sites) return S;
+  for (const q of queue()) { const x = S.sites.find(y => y.id === q.id), st = x && x.steps[q.step]; if (st && !st.at) { st.at = q.at; st.mark = { by: 'This device', at: q.at, mine: true, wait: true }; } }
+  return S;
+}
+let flushing = false;
+async function flushQueue() {
+  if (flushing || !queue().length) return;
+  flushing = true;
+  try {
+    for (const q of queue()) {
+      try { await rpc(markFn(), { p_device_key: DEVICE, p_location_id: q.id, p_step: q.step, p_on: true, p_at: q.at }); }
+      catch (e) { if (e.message === NO_SIGNAL) break; ui.err = e.message; }
+      setQueue(queue().filter(x => !(x.id === q.id && x.step === q.step)));
+    }
+  } finally { flushing = false; }
+}
 
 let snowSeq = 0;
 async function loadSnow() {
   const n = ++snowSeq;
   loadSections();
+  await flushQueue();
+  if (n !== snowSeq) return;
   try {
     const got = (await rpc(tablet() ? 'tc_truck_snow' : 'tc_snow_list', { p_device_key: DEVICE })) || { none: true };
     if (n !== snowSeq) return;
     tickNews(ui.snow, got);
-    ui.snow = got;
+    ui.snow = applyQueue(got);
     if (!ui.snowShow) ui.snowShow = ui.snow.my_steps && ui.snow.my_steps.length ? 'mine' : 'all'; // with a truck, start on what's left for you
     ui.err = '';
   } catch (e) { if (n !== snowSeq || ui.view !== 'snow') return; ui.err = e.message; }
@@ -317,9 +365,33 @@ async function loadSnow() {
 
 // Tick or untick one step at a site. The server only lets you tick the step your truck does.
 async function markStep(id, step, on) {
-  ui.err = ''; ui.busy = 'Saving…'; render();
-  try { const got = await rpc(tablet() ? 'tc_truck_mark' : 'tc_snow_mark', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); ++snowSeq; ui.snow = got; ui.markAt = Date.now(); if (on) ui.pop = id + step; } catch (e) { ui.err = e.message; }
+  ui.err = '';
+  const same = q => q.id === id && q.step === step;
+  if (!on && queue().some(same)) { // taking back a tick that never left the device
+    setQueue(queue().filter(q => !same(q)));
+    const x = ui.snow.sites.find(y => y.id === id); if (x) { x.steps[step].at = null; x.steps[step].mark = null; }
+    render(); return;
+  }
+  ui.busy = 'Saving…'; render();
+  try {
+    if (on && navigator.onLine === false) throw new Error(NO_SIGNAL);
+    const got = await rpc(markFn(), { p_device_key: DEVICE, p_location_id: id, p_step: step, p_on: on }); ++snowSeq; ui.snow = applyQueue(got); ui.markAt = Date.now(); if (on) ui.pop = id + step;
+  } catch (e) {
+    if (on && e.message === NO_SIGNAL && ui.snow && ui.snow.sites) {
+      setQueue([...queue().filter(q => !same(q)), { id, step, at: new Date().toISOString() }]); applyQueue(ui.snow); ui.markAt = Date.now();
+      say('No signal. Saved on this device. It sends by itself when the signal is back.', 'warn');
+    } else ui.err = e.message;
+  }
   ui.busy = ''; render(); ui.pop = null;
+}
+
+// "Can't do it" (skip, with a reason), taking that back (unskip), or a second pass (again).
+async function snowAct(id, step, kind, reason) {
+  ui.err = ''; ui.busy = 'Saving…'; render();
+  let ok = false;
+  try { const got = await rpc('tc_snow_act', { p_device_key: DEVICE, p_location_id: id, p_step: step, p_kind: kind, p_reason: reason || null }); ++snowSeq; ui.snow = applyQueue(got); ok = true; } catch (e) { ui.err = e.message; }
+  ui.busy = ''; render();
+  return ok;
 }
 
 // ---------- live map (Snow sites tab) ----------
@@ -365,8 +437,29 @@ async function showMap(on) {
   try { await loadMapLib(); await loadLive(); } catch (e) { ui.err = e.message; render(); }
 }
 
+// Your truck pulls into a site: its card opens by itself. It drives away with your step not ticked: the card asks "Did you finish it?".
+// Only while a run is on. Goes by the truck's own GPS spot, so it is as fresh as the map (30 seconds while the trucks are out).
+const HERE_M = 80, GONE_M = 150;
+function track() {
+  const d = mapData();
+  if (!d.open || !d.me || d.me.stale || !d.mine.length) { geo.here = null; return; }
+  const p = [d.me.t.lat, d.me.t.lng], was = geo.here;
+  let best = null;
+  for (const x of d.sites) { const m = metres(p, x.ll); if (m <= HERE_M && (!best || m < best.m)) best = { x, m }; }
+  if (was && (best ? best.x.s.id !== was.id : metres(p, was.ll) > GONE_M)) {
+    const x = d.sites.find(q => q.s.id === was.id);
+    if (x && x.left.length) { geo.ask = { id: was.id, step: x.left[0], until: Date.now() + 15 * 60000 }; geo.skip = null; ding(true); }
+    geo.here = null;
+  }
+  const slow = !d.me.t.driving || (d.me.t.speed || 0) < 15; // driving past a site is not arriving
+  if (best && slow && !geo.here) {
+    geo.here = { id: best.x.s.id, ll: best.x.ll };
+    if (best.x.left.length && !geo.ask && !geo.skip && ui.view === 'snow') { geo.sel = { site: best.x.s.id }; geo.route = null; }
+  }
+}
+
 async function loadLive() {
-  try { ui.live = await rpc(tablet() ? 'tc_truck_map' : 'tc_live_map', { p_device_key: DEVICE }); geo.got = Date.now(); } catch (e) { if (ui.view !== 'snow' || !ui.snowMap) return; ui.err = e.message; }
+  try { ui.live = await rpc(tablet() ? 'tc_truck_map' : 'tc_live_map', { p_device_key: DEVICE }); geo.got = Date.now(); try { track(); } catch (e) {} } catch (e) { if (ui.view !== 'snow' || !ui.snowMap) return; ui.err = e.message; }
   if (ui.view === 'snow' && ui.snowMap) render();
 }
 
@@ -374,10 +467,16 @@ async function loadLive() {
 function mapData() {
   const L = ui.live, S = ui.snow && ui.snow.sites ? ui.snow : null, open = S && S.callout && !S.callout.closed_at;
   const mine = open ? S.my_steps : [];
-  const leftFor = s => STEPS.filter(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at).map(([k]) => k);
+  // todo = your steps not ticked there; left = todo without the ones someone marked "can't do it".
+  const todoFor = s => STEPS.filter(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at).map(([k]) => k);
+  const leftFor = s => todoFor(s).filter(k => !s.steps[k].skip);
+  // A salt truck on a plow night: a site that still has to be plowed is not ready for salt yet.
+  const saltWaits = open && S.callout.kind === 'snow' && mine.includes('salt') && !mine.includes('plow');
+  const waitFor = s => saltWaits && leftFor(s).includes('salt') && s.steps.plow.need && !s.steps.plow.at && !s.steps.plow.skip;
+  const skipOf = s => { const k = STEPS.map(([q]) => q).find(q => s.steps[q].need && !s.steps[q].at && s.steps[q].skip); return k ? { k, ...s.steps[k].skip } : null; };
   // For a truck with a job, "done" means your step is done there; otherwise it means the site is done.
   const mineDone = s => mine.length > 0 && mine.some(k => s.steps[k].need) && mine.every(k => !s.steps[k].need || s.steps[k].at);
-  const sites = (S ? S.sites : []).filter(s => L.sites[s.id]).map(s => ({ s, ll: L.sites[s.id], left: leftFor(s), mineDone: mineDone(s) }));
+  const sites = (S ? S.sites : []).filter(s => L.sites[s.id]).map(s => ({ s, ll: L.sites[s.id], todo: todoFor(s), left: leftFor(s), wait: waitFor(s), skip: skipOf(s), mineDone: mineDone(s) }));
   const now = Date.now();
   const trucks = L.trucks.filter(t => mins(t.at, now) < GONE_H * 60 || t.id === L.my_truck)
     .map(t => ({ t, stale: mins(t.at, now) > STALE_MIN, me: t.id === L.my_truck, yard: metres([t.lat, t.lng], YARD_PT) <= YARD_M && !t.driving }));
@@ -386,7 +485,7 @@ function mapData() {
   const sec = ui.sections, myId = tablet() ? ui.me.truck.id : L.my_truck;
   const own = sec && mine.includes('plow') ? sites.filter(x => sec.map[x.s.id] === myId && x.left.length) : [];
   const ownAny = !!sec && mine.includes('plow') && sites.some(x => sec.map[x.s.id] === myId);
-  return { L, S, open, mine, sites, trucks, me, own, ownAny, leftCount: sites.filter(x => x.left.length).length };
+  return { L, S, open, mine, sites, trucks, me, own, ownAny, saltWaits, leftCount: sites.filter(x => x.left.length).length };
 }
 
 // The site the card shows: the one you tapped, or else the closest one that still needs you.
@@ -394,7 +493,8 @@ function cardSite(d) {
   if (geo.sel && geo.sel.site) return d.sites.find(x => x.s.id === geo.sel.site) || null;
   if (!d.me || !d.leftCount) return null;
   let best = null;
-  for (const x of d.own.length ? d.own : d.sites) if (x.left.length) { const m = metres([d.me.t.lat, d.me.t.lng], x.ll); if (!best || m < best.m) best = { ...x, m }; }
+  const pool = (d.own.length ? d.own : d.sites).filter(x => x.left.length), ready = pool.filter(x => !x.wait);
+  for (const x of ready.length ? ready : pool) { const m = metres([d.me.t.lat, d.me.t.lng], x.ll); if (!best || m < best.m) best = { ...x, m }; }
   return best && { ...best, next: true };
 }
 
@@ -643,21 +743,52 @@ function mapCard(d) {
       : `<div class="mc-kick">${JOB[t.does] ? JOB[t.does] + ' truck' : 'Truck'}</div><div class="mc-name">${esc(t.name)}</div>
         <p class="mc-line">${t.driving ? `Driving, ${Math.round(t.speed || 0)} km/h` : 'Parked'} · GPS ${mins(t.at) < 2 ? 'just now' : seenAt(t.at)}</p>`}</div>`;
   }
+  // Why can't you do it: one tap on a reason.
+  if (geo.skip) {
+    const x = d.sites.find(q => q.s.id === geo.skip.id);
+    if (!x) geo.skip = null;
+    else {
+      const fresh = geo.cardShown !== 'skip' + x.s.id; geo.cardShown = 'skip' + x.s.id;
+      return `<div class="mc${fresh ? ' pop' : ''}">${err}<button class="mc-x" data-act="skip-back" aria-label="Back">Back</button>
+        <div class="mc-kick">Can't do it</div><div class="mc-name">${esc(x.s.name)}</div>
+        <p class="mc-note">Why not? Everyone and the office will see it.</p>
+        <div class="mc-why">${SKIP_WHY.map(r => `<button class="btn sm ghost" data-act="skip-pick" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>`;
+    }
+  }
+  // You drove away from a site with your step not ticked.
+  if (geo.ask) {
+    const x = d.sites.find(q => q.s.id === geo.ask.id), k = geo.ask.step;
+    if (!x || !x.left.includes(k) || Date.now() > geo.ask.until) geo.ask = null;
+    else {
+      const fresh = geo.cardShown !== 'ask' + x.s.id; geo.cardShown = 'ask' + x.s.id;
+      return `<div class="mc ask${fresh ? ' pop' : ''}">${err}
+        <div class="mc-kick">You left ${esc(x.s.name)}</div><div class="mc-name">Did you finish it?</div>
+        <div class="mc-btns"><button class="btn mc-done" data-act="map-done" data-id="${esc(x.s.id)}" data-step="${k}">Yes, ${DONE_WORD[k].toLowerCase()}</button><button class="btn ghost mc-no" data-act="ask-no">Not yet</button></div>
+        <div class="mc-small"><button class="mc-dir" data-act="skip-ask" data-id="${esc(x.s.id)}" data-step="${k}">Can't do it</button></div></div>`;
+    }
+  }
   const c = cardSite(d);
   if (c) {
     const s = c.s, dist = d.me ? km(metres([d.me.t.lat, d.me.t.lng], c.ll)) : '', rt = routeFor(d, c);
-    const status = STEPS.filter(([k]) => s.steps[k].need).map(([k, n]) => `<span class="${s.steps[k].at ? 'y' : ''}">${n}: <b>${s.steps[k].at ? time(s.steps[k].at) : s.steps[k].gps ? `not confirmed · ${esc(s.steps[k].gps.truck)} here ${time(s.steps[k].gps.at)}` : 'not yet'}</b></span>`).join('');
+    const status = STEPS.filter(([k]) => s.steps[k].need).map(([k, n]) => `<span class="${s.steps[k].at ? 'y' : s.steps[k].skip ? 'k' : ''}">${n}: <b>${stepLine(s.steps[k])}</b></span>`).join('');
     // No run on: your step can still be ticked, and that first tick starts the run for everyone.
     const start = d.open ? [] : STEPS.filter(([k]) => ((d.S && d.S.my_steps) || []).includes(k) && s.steps[k].need).map(([k]) => k);
     const fresh = geo.cardShown !== s.id; geo.cardShown = s.id;
-    const doneBtns = (d.open ? c.left : start).map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
+    const here = geo.here && geo.here.id === s.id;
+    const can = d.open ? c.todo : start, cant = can.find(k => !s.steps[k].skip), mySkip = can.find(k => s.steps[k].skip && s.steps[k].skip.mine);
+    const again = d.open ? d.mine.filter(k => s.steps[k].need && s.steps[k].at && !(s.steps[k].mark && s.steps[k].mark.wait)) : [];
+    const edit = ui.sections && ui.sections.can_edit;
+    const note = s.note || edit ? `<div class="mc-usual mc-sn"><span>${s.note ? `Note: <b>${esc(s.note)}</b>` : 'No note for this site'}</span>${edit ? `<button data-act="note-edit" data-id="${esc(s.id)}">${s.note ? 'Change' : 'Add a note'}</button>` : ''}</div>` : '';
+    const doneBtns = can.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
     return `<div class="mc${fresh ? ' pop' : ''}">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
-      <div class="mc-kick">${c.next ? 'Next for you' : c.left.length ? 'Needs you' : s.done_at ? 'Done' : 'Site'}${rt ? ` · ${routeText(rt)} by road${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
+      <div class="mc-kick">${here ? "You're here" : c.next ? 'Next for you' : c.wait ? 'Not plowed yet' : c.left.length ? 'Needs you' : c.skip ? 'Skipped' : s.done_at ? 'Done' : 'Site'}${here ? '' : rt ? ` · ${routeText(rt)} by road${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
       <div class="mc-name">${esc(s.name)}</div>
-      <div class="mc-steps">${status}</div>${usualLine(s)}
+      <div class="mc-steps">${status}</div>${note}${usualLine(s)}
       ${d.open ? '' : `<p class="mc-note">${start.length ? 'No run is on. Your tick starts tonight\'s run for everyone.' : d.S.callout ? 'The last run is over.' : 'No run is on.'}</p>`}
       ${doneBtns ? `<div class="mc-btns">${doneBtns}</div>` : ''}
-      <button class="mc-dir" data-act="map-route">Directions</button></div>`;
+      <div class="mc-small">${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
+        cant ? `<button class="mc-dir" data-act="skip-ask" data-id="${esc(s.id)}" data-step="${cant}">Can't do it</button>` : ''}${
+        mySkip ? `<button class="mc-dir" data-act="skip-undo" data-id="${esc(s.id)}" data-step="${mySkip}">Take back "can't do it"</button>` : ''}<button class="mc-dir" data-act="map-route">Directions</button></div></div>`;
   }
   geo.cardShown = null;
   if (!d.open) return ''; // no run on: nothing to say, the map and the list are the screen
@@ -666,6 +797,12 @@ function mapCard(d) {
     : 'Tap a site or a truck to see it.';
   return `<div class="mc"><p class="mc-line">${msg}</p></div>`;
 }
+
+const SKIP_WHY = ['Car in the way', 'Gate locked', 'Called to another site', 'Machine trouble', 'Other reason'];
+// One step in words: when it was ticked (and again), or that someone couldn't do it, or that a truck stopped but nobody pressed.
+const stepLine = st => st.at ? time(st.at) + (st.mark && st.mark.wait ? ' · waiting for signal' : '') + (st.again ? ` · again ${time(st.again.at)}${st.again.n > 1 ? ` (${st.again.n + 1} times)` : ''}` : '')
+  : st.skip ? `skipped · ${esc(st.skip.reason)} · ${esc(st.skip.by)} ${time(st.skip.at)}`
+  : st.gps ? `not confirmed · ${esc(st.gps.truck)} here ${time(st.gps.at)}` : 'not yet';
 
 // The tractor that usually plows a site (sections). It only orders the list; anyone who plows can tick any site.
 const secName = id => { const t = ui.sections && ui.sections.trucks.find(q => q.id === id); return t ? t.name : 'Another tractor'; };
@@ -682,23 +819,29 @@ function mapList(d) {
   if (!d.S) return '';
   const sel = geo.sel && geo.sel.site, far = x => d.me ? metres([d.me.t.lat, d.me.t.lng], x.ll) : 0;
   const sec = ui.sections, myId = tablet() ? ui.me.truck.id : d.L.my_truck, by = listBy();
-  const rank = x => x.left.length ? 0 : x.s.done_at || x.mineDone ? 2 : 1;
-  const order = xs => xs.map((x, i) => ({ x, i, r: rank(x), m: far(x) })).sort((p, q) => p.r - q.r || (p.r ? 0 : p.m - q.m) || p.i - q.i).map(o => o.x);
+  // Needs you now, then waiting (a salt truck's sites that aren't plowed yet), then the rest, then done.
+  const rank = x => x.left.length ? (x.wait ? 1 : 0) : x.s.done_at || x.mineDone ? 3 : 2;
+  const order = xs => xs.map((x, i) => ({ x, i, r: rank(x), m: far(x) })).sort((p, q) => p.r - q.r || (p.r < 2 ? p.m - q.m : 0) || p.i - q.i).map(o => o.x);
   const count = (n, of, word) => d.open ? `${n} of ${of} ${word}` : `${of} site${of === 1 ? '' : 's'}`;
   const row = x => {
     const s = x.s, g = SNOW_GROUPS.find(q => q[0] === s.group), uid = by === 'area' && sec && s.steps.plow.need && sec.map[s.id];
-    const pills = STEPS.filter(([k]) => s.steps[k].need).map(([k, name]) => `<i class="st-${k}${s.steps[k].at ? ' y' : ''}">${s.steps[k].at ? DONE_WORD[k] : name}</i>`).join('');
+    const pills = STEPS.filter(([k]) => s.steps[k].need).map(([k, name]) => `<i class="st-${k}${s.steps[k].at ? ' y' : s.steps[k].skip ? ' k' : ''}">${s.steps[k].at ? DONE_WORD[k] + (s.steps[k].again ? ' x' + (s.steps[k].again.n + 1) : '') : s.steps[k].skip ? "Can't" : name}</i>`).join('');
     const now = s.now && s.now.length ? `<em class="ml-now">${esc(s.now[0].truck)} here now</em>` : '';
+    const why = x.skip ? `<em class="ml-skip">${CANT[x.skip.k][0].toUpperCase() + CANT[x.skip.k].slice(1)}: ${esc(x.skip.reason)}</em>` : '';
     const who = uid ? `<u class="ml-who${uid === myId ? ' me' : ''}">${uid === myId ? 'Yours to plow' : 'Plows: ' + esc(secName(uid))}</u>` : '';
     const end = s.done_at ? '<span class="ml-end ok"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>'
-      : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
-    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${who}${now}<span class="ml-steps">${pills}</span></span>${end}</button>`;
+      : x.wait ? '<span class="ml-end wait">Not plowed</span>' : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.skip ? '<span class="ml-end skip">Skipped</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
+    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${who}${now}${why}<span class="ml-steps">${pills}</span></span>${end}</button>`;
   };
   let body;
   if (by === 'area') body = SNOW_GROUPS.map(([g, name, color]) => {
     const xs = d.sites.filter(x => x.s.group === g);
     return xs.length ? `<div class="ml-h"><b><span class="sn-dot" style="background:${color}"></span>${esc(name)}</b><span>${count(xs.filter(x => x.s.done_at).length, xs.length, 'done')}</span></div>` + xs.map(row).join('') : '';
   }).join('');
+  else if (d.saltWaits) { // a salt truck on a plow night: what is ready for salt comes first
+    const xs = order(d.sites), names = ['Ready to salt', 'Not plowed yet', 'Not yours', 'Done'];
+    body = xs.map((x, i) => (i && rank(xs[i - 1]) === rank(x) ? '' : `<div class="ml-h${rank(x) ? '' : ' me'}"><b>${names[rank(x)]}</b><span>${xs.filter(q => rank(q) === rank(x)).length}</span></div>`) + row(x)).join('');
+  }
   else if (!sec || !Object.keys(sec.map).length || ['salt', 'walk'].includes(myDoes())) body = order(d.sites).map(row).join('');
   else {
     const of = x => sec.map[x.s.id] || '';
@@ -725,9 +868,9 @@ function mapView() {
   return `<div class="map-top"><b>${head}</b>${mapToggle()}</div>
     <div class="mapwrap">
       <div id="map-slot" class="map-slot"></div>
-      <div class="mp-state">${live}</div>
+      <div class="mp-state">${live}${queue().length ? `<span class="mp-wait">${queue().length} tick${queue().length === 1 ? '' : 's'} waiting for signal</span>` : ''}</div>
       ${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)} marked ${DONE_WORD[geo.undo.step].toLowerCase()}.</span><button data-act="map-undo">Undo</button></div>` : ''}
-      <div class="mp-btns">${d.me ? '<button data-act="map-me">My truck</button>' : ''}<button data-act="map-all">Show all</button></div>
+      <div class="mp-btns">${d.me ? '<button data-act="map-me">My truck</button>' : ''}<button data-act="map-all">Show all</button><button data-act="sound" aria-pressed="${soundOn()}">Sound ${soundOn() ? 'on' : 'off'}</button></div>
     </div>
     ${mapCard(d)}${mapList(d)}`;
 }
@@ -942,6 +1085,13 @@ const SCREENS = {
     ${SP()}${foot(btn('sec-back', 'Back', 'ghost sm'))}`;
   },
 
+  sitenote: () => {
+    const x = ui.snow && ui.snow.sites && ui.snow.sites.find(y => y.id === ui.noteFor);
+    return hero('envelope-list', 'slate', 'Site note', esc(x ? x.name : 'This site'), 'Everyone sees this on the site card. Keep it short. Leave it empty to remove the note.') + `
+    <div class="card"><textarea id="site-note" maxlength="200" rows="3" placeholder="For example: pile snow at the back">${esc(ui.noteText || '')}</textarea></div>
+    ${SP()}${foot(btn('note-save', 'Save the note') + btn('note-back', 'Back', 'ghost sm'))}`;
+  },
+
   tconfirm: () => hero('jwg-truck', 'slate', 'Truck tablet', esc(ui.tpick.name), `This tablet will tick ${JOB[ui.tpick.does].toLowerCase()} for this truck.`) + `
     <p class="muted">The office OKs the tablet before it works.</p>
     ${SP()}${foot(btn('tablet', 'Pick a different truck', 'ghost sm') + btn('request-truck', 'Yes, set it up'))}`,
@@ -1091,7 +1241,7 @@ const SCREENS = {
     const L = ui.snow;
     if (ui.snowMap) return mapView() + tabs('snow');
     if (L.loading) return hero('snowball', 'sky', 'Snow sites', 'Loading…') + SP() + tabs('snow');
-    if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow run yet', 'The list starts by itself when a salt truck leaves the yard at night, or when the office calls a run.') +
+    if (L.none) return hero('snowball', 'sky', 'Snow sites', 'No snow run yet', 'A run starts when someone ticks the first site on the map, or when the office calls one.') +
       mapToggle() + SP() + tabs('snow');
     const idle = !L.callout; // no run on: the whole list still shows, with nothing ticked
     const ended = idle || !!L.callout.closed_at, saltRun = !idle && L.callout.kind === 'salt', sites = L.sites, mine = ended ? [] : L.my_steps;
@@ -1112,7 +1262,7 @@ const SCREENS = {
         const cells = STEPS.map(([k, label]) => {
           const st = s.steps[k], can = mine.includes(k) && st.need, m = st.mark;
           const seen = st.need && !st.at && st.gps; // a truck stopped here, but nobody has pressed the button
-          const val = !st.need ? 'Not needed' : st.at ? time(st.at) : can ? 'Tap if done' : seen ? 'Not confirmed' : idle ? '–' : 'Not yet';
+          const val = !st.need ? 'Not needed' : st.at ? time(st.at) + (st.again ? ` +${st.again.n}` : '') : st.skip ? `Can't: ${esc(st.skip.reason)}` : can ? 'Tap if done' : seen ? 'Not confirmed' : idle ? '–' : 'Not yet';
           const cls = `sn-step st-${k} ${!st.need ? 'na' : st.at ? 'yes' : can ? 'can' : ''}${seen ? ' seen' : ''}${ui.pop === s.id + k ? ' hit' : ''}`;
           const inner = `<span>${label}</span><b>${val}</b>${seen ? `<em>${esc(st.gps.truck)} here ${time(st.gps.at)}</em>` : ''}`;
           // Only a press ticks a step. Your own tick can be undone; other people's can't.
@@ -1122,7 +1272,7 @@ const SCREENS = {
         const p = s.steps.plow.at, sa = s.steps.salt.at;
         const note = s.now ? `<span class="sn-st sn-now"><i></i>${esc(s.now[0].truck)} here now</span>`
           : p && sa && sa < p ? '<span class="sn-st sn-past">Salted before plow</span>' : '';
-        const detail = ui.snowOpen !== s.id ? '' : `<div class="sn-detail">${(s.visits || []).map(v => {
+        const detail = ui.snowOpen !== s.id ? '' : `<div class="sn-detail">${s.note ? `<div><b>Note</b> · ${esc(s.note)}</div>` : ''}${(s.visits || []).map(v => {
           const m = v.open ? mins(v.arrive) : v.min;
           return `<div><b>${esc(v.truck)}</b> · ${time(v.arrive)}${v.open ? ', still there' : `–${time(v.depart)}`} · ${m < 1 ? `${Math.round(m * 60)} sec` : `${Math.round(m)} min`}${
             v.counts || v.open ? '' : ' <span class="muted">(too short to count)</span>'}</div>`;
@@ -1133,8 +1283,8 @@ const SCREENS = {
       return rows ? `<div class="sn-group"><div class="sn-gh"><span class="sn-dot" style="background:${color}"></span>${esc(name)}<span class="muted">${idle ? gs.length : `${gs.filter(s => s.done_at).length} of ${gs.length}`}</span></div>${rows}</div>` : '';
     }).join('');
     const can = mine.map(k => STEPS.find(x => x[0] === k)[1]).join(' and ');
-    const who = idle ? 'No run on right now. The list starts by itself when a salt truck leaves the yard at night, or when the office calls a run.'
-      : ended ? 'This run is over. A new one starts by itself when a salt truck leaves the yard.'
+    const who = idle ? 'No run on right now. Open the map and tick your first site to start one.'
+      : ended ? 'This run is over. Open the map and tick a site to start a new one.'
       : allDone ? 'Every site is done.'
       : can ? `You're in ${esc(L.my_truck)}. You can tick ${can}.` : 'A step is done only when its driver taps it. Clock in with your truck to tick yours.';
     const head = `<div class="hero sky"><div class="htxt"><div class="kick">${idle ? 'Snow sites' : ended ? `Last ${L.callout.kind} run · ${dayTime(L.callout.starts_at)} to ${time(L.callout.closed_at)}` : `${CALLOUT[L.callout.kind]} · since ${dayTime(L.callout.starts_at)}`}</div><h2>${idle ? `${sites.length} sites` : `${done} of ${sites.length} ${saltRun ? 'salted' : 'done'}`}</h2>
@@ -1279,7 +1429,29 @@ const ACTS = {
   'map-done': async el => {
     const { id, step } = el.dataset, s = ui.snow.sites.find(x => x.id === id);
     await markStep(id, step, true);
-    if (!ui.err) { geo.undo = { id, step, name: s.name, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; render(); setTimeout(render, 2600); }
+    if (!ui.err) { geo.undo = { id, step, name: s.name, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; geo.skip = null; if (geo.ask && geo.ask.id === id) geo.ask = null; render(); setTimeout(render, 2600); }
+  },
+  'ask-no': () => { geo.ask = null; render(); },
+  'skip-ask': el => { geo.skip = { id: el.dataset.id, step: el.dataset.step }; ui.err = ''; render(); },
+  'skip-back': () => { geo.skip = null; ui.err = ''; render(); },
+  'skip-pick': async el => {
+    const k = geo.skip; if (!k) return;
+    if (!(await snowAct(k.id, k.step, 'skip', el.dataset.r))) return;
+    geo.skip = null; geo.sel = null; if (geo.ask && geo.ask.id === k.id) geo.ask = null;
+    say("Marked as can't do it. Everyone can see it.", 'warn'); render();
+  },
+  'skip-undo': el => snowAct(el.dataset.id, el.dataset.step, 'unskip'),
+  'again-do': async el => {
+    const { id, step } = el.dataset, x = ui.snow.sites.find(y => y.id === id);
+    if (await snowAct(id, step, 'again')) { geo.undo = { at: Date.now(), until: 0 }; say(`${x.name}: ${DONE_WORD[step].toLowerCase()} again.`); render(); setTimeout(render, 2600); }
+  },
+  sound: () => { localStorage.setItem('jwgcrew.sound', soundOn() ? '0' : '1'); render(); ding(); },
+  'note-edit': el => { const x = ui.snow.sites.find(y => y.id === el.dataset.id); ui.noteFor = x.id; ui.noteText = x.note || ''; ui.err = ''; ui.view = 'sitenote'; render(); },
+  'note-back': () => { ui.err = ''; ui.view = 'snow'; render(); },
+  'note-save': async () => {
+    ui.busy = 'Saving…'; ui.err = ''; render();
+    try { await rpc('tc_site_note_set', { p_device_key: DEVICE, p_location_id: ui.noteFor, p_note: ui.noteText }); ui.view = 'snow'; } catch (e) { ui.err = e.message; }
+    ui.busy = ''; render(); if (ui.view === 'snow') loadSnow();
   },
   'map-undo': async () => { const u = geo.undo; if (!u) return; geo.undo = null; await markStep(u.id, u.step, false); if (ui.err) { geo.undo = { ...u, until: Date.now() + 20000 }; render(); } },
   'map-pick': el => {
@@ -1320,6 +1492,10 @@ document.addEventListener('click', e => {
   if (!el || el.disabled || !ACTS[el.dataset.act]) return;
   // A new screen ignores taps for a moment, so a double tap can't press the button that just appeared under the finger.
   if (Date.now() - shownAt < 400) return;
+  // Sound can only start from a tap, so the first tap anywhere gets it ready.
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!actx && AC) try { actx = new AC(); } catch (x) {}
+  if (actx && actx.state === 'suspended') actx.resume().catch(() => {});
   ACTS[el.dataset.act](el, e);
 });
 function onField(e) {
@@ -1334,6 +1510,7 @@ function onField(e) {
     document.querySelector('[data-act="send-reason"]').disabled = !reasonReady();
     return;
   }
+  if (id === 'site-note') { ui.noteText = v; return; }
   if (!['to-start', 'to-end', 'to-note'].includes(id)) return;
   const t = ui.to, end = document.getElementById('to-end');
   if (id === 'to-start') { t.start = v; if (!t.endSet || t.end < v) { t.end = v; end.value = v; } end.min = v; } // last day follows the first
@@ -1349,6 +1526,7 @@ setInterval(() => { if (['home', 'snow'].includes(ui.view) && !ui.busy) render()
 // The snow list: every 20 seconds while a run is on (so a tick reaches everyone quickly), every minute otherwise.
 let snowTick = 0;
 setInterval(() => { const on = ui.snow && ui.snow.callout && !ui.snow.callout.closed_at; if (ui.view === 'snow' && !ui.busy && (on || ++snowTick % 3 === 0)) loadSnow(); }, 20000);
+addEventListener('online', () => { if (ui.view === 'snow') loadSnow(); else flushQueue(); }); // signal is back: send the waiting ticks
 setInterval(loadWx, 960000); // the weather picture: every 15 minutes
 // Live: every 30 s. Resting: every 2 minutes (the spots only change every 5 anyway), which also notices when it goes live.
 setInterval(() => {

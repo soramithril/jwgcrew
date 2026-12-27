@@ -439,3 +439,21 @@ html body .clockscene~.hero.ring::before{content:none}
 .mc-dir{transition:transform .12s}.mc-dir:active{transform:scale(.96)}
 .seg button{transition:background .25s,color .25s,box-shadow .25s,transform .12s}.seg button:active{transform:scale(.97)}
 @media (prefers-reduced-motion:reduce){.s.full.enter>*,.enter .mc-list>*,.mc-list.stag>*,.mc.pop,.mc-undo.in,.toast.in,.toast.in svg{animation:none}.ml,.mc-dir,.seg button{transition:none}}
+/* v31: can't do it, did you finish, second pass, site notes, ready to salt, waiting ticks, sound */
+.mc-small{display:flex;flex-wrap:wrap;gap:0 10px}
+.mc-small .mc-dir:disabled{opacity:.5}
+.mc-why{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.mc-why .btn{min-height:60px;font-size:18px;padding:8px 10px}
+.mc-why .btn:last-child:nth-child(odd){grid-column:1/-1}
+.mc.ask{border-color:var(--warn);box-shadow:0 0 0 3px color-mix(in srgb,var(--warn) 35%,transparent),var(--shadow)}
+.mc.ask .mc-name{margin-bottom:12px}
+.mc-btns .mc-no{flex:.7;min-height:76px;font-size:21px}
+.mc-steps .k b{color:var(--warn)}
+.mc-sn{margin:-4px 0 8px}
+.ml-steps i.k{border-color:var(--warn);color:var(--warn)}
+.ml-skip{font-style:normal;font-size:15px;font-weight:800;color:var(--warn)}
+.ml-end.skip{color:var(--warn)}.ml-end.wait{color:var(--mute)}
+.toast.warn{background:#4a2c05;border-color:rgba(255,200,120,.45)}.toast.warn svg{color:#ffc46b}
+.mp-state{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.mp-wait{background:#4a2c05;color:#ffd9a3;border:1px solid rgba(255,200,120,.45);border-radius:99px;padding:6px 12px;font-size:15px;font-weight:800}
+#site-note{width:100%;min-height:110px;font:inherit;font-size:20px;padding:12px;border-radius:14px;border:1px solid var(--edge);background:var(--card);color:var(--ink)}

@@ -144,6 +144,7 @@ async function requestSetup(kind) {
 function locate() {
   return new Promise((ok, no) => {
     if (!navigator.geolocation) return no({ code: 2 });
+    setTimeout(() => no({ code: 3 }), 30000); // a phone that left the app mid-search may never answer at all
     navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, timeout: 15000, maximumAge: 20000 });
   });
 }
@@ -189,11 +190,14 @@ async function setTruck() {
 async function startPunch(kind) {
   ui.err = '';
   ui.punch = { kind, id: ui.punch && ui.punch.kind === kind ? ui.punch.id : crypto.randomUUID(), shiftIn: ui.me.shift && ui.me.shift.clock_in, truck: kind === 'clock_in' ? ui.truckPick : null };
-  const from = ui.view;
+  const from = ui.view, p = ui.punch, gone = () => ui.punch !== p || ui.view !== 'finding'; // they tapped Cancel meanwhile
   ui.view = 'finding'; render();
   try {
-    ui.punch.pos = await locate();
+    const pos = await locate();
+    if (gone()) return;
+    p.pos = pos;
   } catch (e) {
+    if (gone()) return;
     ui.locCode = e.code; ui.view = 'location'; render(); return;
   }
   ui.view = from;
@@ -253,11 +257,11 @@ const missingNote = () => ui.me.punches.find(p => p.flags.includes('outside_shop
 
 // ---------- my hours ----------
 let hoursSeq = 0;
-async function showHours(start) {
+async function showHours(start, quiet) { // quiet = same week again after coming back to the app: the numbers stay up while it checks
   const n = ++hoursSeq;
-  ui.view = 'hours'; ui.err = ''; ui.weekStart = start; ui.week = null; render();
+  ui.view = 'hours'; ui.err = ''; ui.weekStart = start; if (!quiet) ui.week = null; render();
   try { const w = await rpc('tc_my_week', { p_device_key: DEVICE, p_week_start: start }); if (n !== hoursSeq) return; ui.week = w; } catch (e) { if (n !== hoursSeq) return; ui.err = e.message; }
-  render();
+  if (ui.view === 'hours') render();
 }
 
 // ---------- snow site list (snow or salt call-out) ----------
@@ -555,8 +559,10 @@ function track() {
   }
 }
 
+let liveSeq = 0; // a request cut off by leaving the app can't put an error over a newer answer
 async function loadLive() {
-  try { ui.live = await rpc(tablet() ? 'tc_truck_map' : 'tc_live_map', { p_device_key: DEVICE }); geo.got = Date.now(); try { track(); } catch (e) {} } catch (e) { if (ui.view !== 'snow' || !ui.snowMap) return; ui.err = e.message; }
+  const n = ++liveSeq;
+  try { const got = await rpc(tablet() ? 'tc_truck_map' : 'tc_live_map', { p_device_key: DEVICE }); if (n !== liveSeq) return; ui.live = got; geo.got = Date.now(); try { track(); } catch (e) {} } catch (e) { if (n !== liveSeq || ui.view !== 'snow' || !ui.snowMap) return; ui.err = e.message; }
   if (ui.view === 'snow' && ui.snowMap) render();
 }
 
@@ -752,13 +758,16 @@ function placeMap() {
   const slot = document.getElementById('map-slot');
   if (!slot || !window.maplibregl || !ui.live) return;
   // Day turned to night (or back): start the map again in the other colours.
-  if (geo.map && geo.night !== isNight()) { geo.map.remove(); geo.map = null; geo.el = null; geo.ready = false; geo.fitted = false; }
+  // Same when the phone threw the map's drawing away while the app was in the background: it would stay blank.
+  if (geo.lost && document.visibilityState !== 'visible') return;
+  if (geo.map && (geo.lost || geo.night !== isNight())) { geo.map.remove(); geo.map = null; geo.el = null; geo.ready = false; geo.fitted = false; geo.lost = false; }
   if (!geo.el) {
     geo.night = isNight();
     geo.el = document.createElement('div'); geo.el.className = 'map';
     slot.appendChild(geo.el);
     geo.map = new maplibregl.Map({ container: geo.el, center: [YARD_PT[1], YARD_PT[0]], zoom: 11, attributionControl: { compact: true } });
     geo.map.setStyle('https://tiles.openfreemap.org/styles/liberty', { transformStyle: (_, s) => streetStyle(s, geo.night) });
+    { const m = geo.map; m.on('webglcontextlost', () => { if (geo.map !== m) return; geo.lost = true; setTimeout(() => { if (geo.lost && ui.view === 'snow' && !ui.busy) render(); }, 1500); }); }
     geo.map.dragRotate.disable(); geo.map.touchZoomRotate.disableRotation(); geo.map.keyboard.disableRotation();
     geo.map.once('load', async () => {
       { const cs = geo.el.querySelector('.maplibregl-compact-show'); if (cs) cs.classList.remove('maplibregl-compact-show'); } // credits behind the (i)
@@ -1316,7 +1325,7 @@ const SCREENS = {
         : btn('truck-go', 'Clock in', '', !ui.truckPick)))}`;
   },
 
-  finding: () => `<div class="wait"><div class="spin"></div><h2>Finding you…</h2><p class="muted">This can take a few seconds. Keep the phone out in the open.</p><p class="muted">Your location is only checked when you punch, to confirm you're at the shop. It is not tracked in between.</p></div>`,
+  finding: () => `<div class="wait"><div class="spin"></div><h2>Finding you…</h2><p class="muted">This can take a few seconds. Keep the phone out in the open.</p><p class="muted">Your location is only checked when you punch, to confirm you're at the shop. It is not tracked in between.</p></div>${SP()}${foot(btn('home', 'Cancel', 'ghost sm'))}`,
 
   location: () => {
     const denied = ui.locCode === 1;
@@ -1634,7 +1643,15 @@ setInterval(() => { if (['home', 'snow'].includes(ui.view) && !ui.busy) render()
 // The snow list: every 20 seconds while a run is on (so a tick reaches everyone quickly), every minute otherwise.
 let snowTick = 0;
 setInterval(() => { const on = ui.snow && ui.snow.callout && !ui.snow.callout.closed_at; if (ui.view === 'snow' && !ui.busy && (on || ++snowTick % 3 === 0)) loadSnow(); }, 20000);
-addEventListener('online', () => { if (ui.view === 'snow') loadSnow(); else flushQueue(); }); // signal is back: send the waiting ticks
+// Signal is back: send the waiting ticks, and load again whatever failed.
+addEventListener('online', () => {
+  if (ui.view === 'snow') { loadSnow(); if (ui.snowMap) mapAgain(); return; }
+  flushQueue();
+  if (!ui.busy && ['loading', 'home', 'timeoff'].includes(ui.view)) loadMe();
+  if (!ui.busy && ui.view === 'hours') showHours(ui.weekStart, true);
+});
+const mapAgain = () => ui.live && window.maplibregl ? loadLive() : showMap(true); // showMap also fetches the map itself if that failed
+const RESTING = ['home', 'snow', 'hours', 'timeoff', 'done', 'pending', 'loading', 'code']; // screens with nothing half-typed, safe to reload
 setInterval(loadWx, 960000); // the weather picture: every 15 minutes
 // Live: every 30 s. Resting: every 2 minutes (the spots only change every 5 anyway), which also notices when it goes live.
 setInterval(() => {
@@ -1647,13 +1664,14 @@ setInterval(checkUpdate, 3600000);
 document.addEventListener('visibilitychange', () => {
   keepAwake();
   if (document.visibilityState !== 'visible' || ui.busy) return;
-  if (ui.reloadDue) return location.reload();
+  if (ui.reloadDue && RESTING.includes(ui.view)) return location.reload();
   checkUpdate(); // the Home Screen app resumes, so look for a new version
   if (ui.view === 'done') ui.view = 'home';
-  if (['home', 'pending', 'timeoff'].includes(ui.view)) loadMe();
+  if (['loading', 'home', 'pending', 'timeoff'].includes(ui.view)) loadMe();
+  if (ui.view === 'hours') showHours(ui.weekStart, true);
   if (ui.view === 'home' && Date.now() - wxAt > 900000) loadWx();
   if (ui.view === 'snow') loadSnow();
-  if (ui.view === 'snow' && ui.snowMap) loadLive();
+  if (ui.view === 'snow' && ui.snowMap) mapAgain();
 });
 
 // ---------- start ----------
@@ -1666,7 +1684,7 @@ if (OLD_PHONE) {
   const hadWorker = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (hadWorker) ui.reloadDue = true;
-    if (ui.reloadDue && !ui.busy && ['home', 'snow', 'hours', 'timeoff', 'done', 'pending', 'loading', 'code'].includes(ui.view)) location.reload();
+    if (ui.reloadDue && !ui.busy && RESTING.includes(ui.view)) location.reload();
   });
   navigator.serviceWorker.register('sw.js');
   render();

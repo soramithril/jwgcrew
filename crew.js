@@ -314,7 +314,44 @@ function ding(tune = 'news') {
   });
 }
 
-// When a refresh shows something someone else just did, everyone sees a pop-up: "Fat Burger / Plowed by Tractor 2 Kevin".
+// A site that just changed lights up in the list for 12 seconds and keeps its place until the light goes out: the machine clears
+// the snow off the row and it says who did it. Your own tick lights up too, right after the big moment.
+// A redraw can come at any time, so the row's animation starts from how long ago it was lit (--t).
+const LIT_MS = 12000, ranks = {};
+let listTouched = 0, listBack = null; // where the list was before it moved by itself
+for (const ev of ['pointerdown', 'wheel']) document.addEventListener(ev, e => { if (e.target.closest && e.target.closest('#mc-list')) listTouched = Date.now(); }, { capture: true, passive: true });
+const litOf = id => { const l = ui.lit && ui.lit[id]; return l && Date.now() < l.at + LIT_MS ? l : null; };
+function light(id, l, wait = 0) {
+  (ui.lit = ui.lit || {})[id] = { ...l, at: Date.now() + wait, rank: ranks[id] };
+  setTimeout(() => {
+    if (ui.view !== 'snow' || litOf(id)) return;
+    render();
+    if (!listBack || Object.keys(ui.lit).some(litOf)) return;
+    const list = document.getElementById('mc-list'), b = listBack; listBack = null;
+    if (list && listTouched < b.at) list.scrollTo({ top: b.top, behavior: CALM.matches ? 'auto' : 'smooth' });
+  }, wait + LIT_MS + 50);
+}
+function litRow(id) {
+  const l = litOf(id); if (!l) return null;
+  const car = l.step && VEHICLE[l.step];
+  return { cls: ` lit l-${l.kind}`, style: ` style="--t:${l.at - Date.now()}ms"`, text: `<b class="lit-tx">${esc(l.text)}</b>`, icon: `<span class="lit-ic">${POP[l.kind === 'cant' ? 'warn' : l.kind === 'undo' ? 'undo' : 'check']}</span>`,
+    over: car ? `<span class="lit-sn"></span><span class="lit-go"><svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(90 32 32)">${car(STEP_COLOR[l.step])}</g></svg></span>` : '' };
+}
+// Bring a lit row into view, unless the person is using the list right now. Says whether the row can be seen.
+function showLit(id) {
+  const row = document.querySelector(`#app .lit[data-lit="${CSS.escape(id)}"]`); if (!row || !row.offsetParent) return false;
+  const list = row.closest('#mc-list'), a = row.getBoundingClientRect();
+  if (!list) return a.top >= 0 && a.bottom <= innerHeight;
+  const b = list.getBoundingClientRect();
+  if (a.top >= b.top && a.bottom <= b.bottom) return true;
+  if (Date.now() - listTouched < 8000) return false;
+  listBack = listBack || { top: list.scrollTop, at: Date.now() };
+  list.scrollTo({ top: list.scrollTop + a.top - b.top - (b.height - a.height) / 2, behavior: CALM.matches ? 'auto' : 'smooth' });
+  return true;
+}
+
+// When a refresh shows something someone else just did, that site lights up in everyone's list: "Fat Burger / Plowed by Tractor 2 Kevin".
+// Where the row can't be seen (a phone showing only the map), it is a small pop-up instead.
 // The first tick of a new run counts too: then everything before it was blank.
 function tickNews(old, got) {
   if (!old || !old.sites || !got.sites || !got.callout || got.callout.closed_at) return;
@@ -323,21 +360,24 @@ function tickNews(old, got) {
     const o = same ? old.sites.find(q => q.id === s.id) : { steps: { plow: {}, walk: {}, salt: {} } }; if (!o) continue;
     for (const [k] of STEPS) {
       const st = s.steps[k], was = o.steps[k], by = st.mark && st.mark.by;
-      if (st.at && !was.at && !(st.mark && st.mark.mine)) news.push(s.done_at && !o.done_at
-        ? { title: `${s.name} is all done`, text: `${DONE_WORD[k]}${by ? ' by ' + by : ''} · ${got.sites.filter(x => x.done_at).length} of ${got.sites.length} sites finished`, step: k, big: true }
-        : { title: s.name, text: `${DONE_WORD[k]}${by ? ' by ' + by : ''}`, step: k });
-      if (!st.at && was.at && !(was.mark && was.mark.wait)) news.push({ title: s.name, text: `Not ${DONE_WORD[k].toLowerCase()} after all. Someone took it back.`, icon: 'undo' });
-      if (!st.at && st.skip && !was.skip && !st.skip.mine) news.push({ title: `${s.name}: ${CANT[k]}`, text: `${st.skip.reason} · ${st.skip.by}`, icon: 'warn', ms: 10000 });
-      if (st.again && st.again.n > (was.again ? was.again.n : 0) && was.at) news.push({ title: s.name, text: `${DONE_WORD[k]} again by ${st.again.list[st.again.list.length - 1].by}`, step: k });
+      if (st.at && !was.at && !(st.mark && st.mark.mine)) news.push({ id: s.id, ...(s.done_at && !o.done_at
+        ? { kind: 'done', line: `All done · ${DONE_WORD[k]}${by ? ' by ' + by : ''}`, title: `${s.name} is all done`, text: `${DONE_WORD[k]}${by ? ' by ' + by : ''} · ${got.sites.filter(x => x.done_at).length} of ${got.sites.length} sites finished`, step: k, big: true }
+        : { title: s.name, text: `${DONE_WORD[k]}${by ? ' by ' + by : ''}`, step: k }) });
+      if (!st.at && was.at && !(was.mark && was.mark.wait)) news.push({ id: s.id, kind: 'undo', title: s.name, text: `Not ${DONE_WORD[k].toLowerCase()} after all. Someone took it back.`, icon: 'undo' });
+      if (!st.at && st.skip && !was.skip && !st.skip.mine) news.push({ id: s.id, kind: 'cant', line: `${CANT[k][0].toUpperCase() + CANT[k].slice(1)}: ${st.skip.reason} · ${st.skip.by}`, title: `${s.name}: ${CANT[k]}`, text: `${st.skip.reason} · ${st.skip.by}`, icon: 'warn', ms: 10000 });
+      if (st.again && st.again.n > (was.again ? was.again.n : 0) && was.at) news.push({ id: s.id, title: s.name, text: `${DONE_WORD[k]} again by ${st.again.list[st.again.list.length - 1].by}`, step: k });
     }
   }
   if (!news.length) return;
   ding();
-  news.slice(-3).forEach((n, i) => setTimeout(() => toast(n), i * 350));
+  news.forEach((n, i) => light(n.id, { kind: n.kind || n.step, step: n.step, text: n.line || n.text }, 300 + i * 350));
+  setTimeout(() => news.filter(n => !showLit(n.id)).slice(-3).forEach((n, i) => setTimeout(() => toast(n), i * 350)), 150); // after the redraw
 }
 
-// Your own tick: your machine drives across and clears (or salts) the strip, the check lands, and the bar fills one more.
-// It sits over the screen without blocking it: a tap goes straight through.
+// Your own tick, on your screen only: your machine drives across the whole screen and clears it, the check lands, and the bar
+// fills one more. Then the site lights up in your list. A tap closes it early; for the first moment taps do nothing, so a
+// double press can't close it or tick the next site.
+const STEP_COLOR = { plow: '#f59e0b', walk: '#8b5cf6', salt: '#3b82f6' };
 const CHEER = { plow: ['Plowed!', 'plowed'], walk: ['Walks done!', 'walks done'], salt: ['Salted!', 'salted'] };
 let cheerTimer = null;
 function cheer(id, step) {
@@ -346,21 +386,25 @@ function cheer(id, step) {
   const pool = S.sites.filter(x => x.steps[step].need && (!own || sec.map[x.id] === myId)), n = pool.filter(x => x.steps[step].at).length, left = pool.length - n;
   const all = !left, half = n > 1 && n === Math.ceil(pool.length / 2);
   const line = all ? (own ? 'All of yours are done. Great work!' : 'That was the last one. Great work!') : left === 1 ? 'Just one to go' : n === 1 ? 'First one done' : half ? `Halfway there, ${left} to go` : `${left} to go`;
-  const color = { plow: '#f59e0b', walk: '#8b5cf6', salt: '#3b82f6' }[step], bits = all ? 44 : 20;
+  const color = STEP_COLOR[step], bits = all ? 60 : 24;
   // Snow for plow and walks, salt grains for salt; the last site of the night gets every colour.
   const bit = i => {
-    const a = (i / bits) * 6.283 + Math.random() * .3, r = (all ? 170 : 120) + Math.random() * 90;
-    return `<i style="--x:${Math.round(Math.cos(a) * r)}px;--y:${Math.round(Math.sin(a) * r * .8)}px;--s:${6 + Math.round(Math.random() * 8)}px;--w:${(Math.random() * .14).toFixed(2)}s;background:${all ? ['#f59e0b', '#8b5cf6', '#3b82f6', '#34d399', '#fff'][i % 5] : i % 3 ? '#fff' : color}"></i>`;
+    const a = (i / bits) * 6.283 + Math.random() * .3, r = 20 + Math.random() * (all ? 45 : 28);
+    return `<i style="--x:${Math.round(Math.cos(a) * r)}vmax;--y:${Math.round(Math.sin(a) * r * .8)}vmax;--s:${10 + Math.round(Math.random() * 12)}px;--w:${(Math.random() * .14).toFixed(2)}s;background:${all ? ['#f59e0b', '#8b5cf6', '#3b82f6', '#34d399', '#fff'][i % 5] : i % 3 ? '#fff' : color}"></i>`;
   };
   const el = layer('cheer', 'cheer');
   clearTimeout(cheerTimer);
   el.innerHTML = `<div class="ch st-${step}${all ? ' all' : ''}"><div class="ch-bits">${Array.from({ length: bits }, (_, i) => bit(i)).join('')}</div>
-    <div class="ch-road"><b></b><svg class="ch-car" viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(90 32 32)">${VEHICLE[step](color)}</g></svg></div>
     <div class="ch-ok">${POP.check}</div>
     <div class="ch-word">${CHEER[step][0]}</div><div class="ch-site">${esc(site.name)}</div>
     <div class="ch-bar"><i style="--a:${((n - 1) / pool.length).toFixed(3)};--b:${(n / pool.length).toFixed(3)}"></i></div>
-    <div class="ch-line"><span>${n} of ${pool.length} ${CHEER[step][1]}</span><b>${line}</b></div></div>`;
-  cheerTimer = setTimeout(() => { el.innerHTML = ''; }, all ? 4200 : 2600);
+    <div class="ch-line"><span>${n} of ${pool.length} ${CHEER[step][1]}</span><b>${line}</b></div>
+    <b class="ch-snow"></b><span class="ch-car"><svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(90 32 32)">${VEHICLE[step](color)}</g></svg></span></div>`;
+  const ms = all ? 4400 : 3000, born = Date.now(), lit = { kind: site.done_at ? 'done' : step, step, text: `${site.done_at ? 'All done · ' : ''}${DONE_WORD[step]} by you` };
+  const end = () => { clearTimeout(cheerTimer); el.innerHTML = ''; if (ui.view !== 'snow') return; light(id, lit, 150); render(); showLit(id); };
+  light(id, lit, ms); // keeps the row in its place under the big moment
+  el.onclick = () => { if (Date.now() - born > 700) end(); };
+  cheerTimer = setTimeout(end, ms);
   ding(all ? 'all' : 'tick');
 }
 
@@ -408,6 +452,7 @@ async function loadSnow() {
 async function markStep(id, step, on) {
   ui.err = '';
   const same = q => q.id === id && q.step === step;
+  if (!on && ui.lit) delete ui.lit[id];
   if (!on && queue().some(same)) { // taking back a tick that never left the device
     setQueue(queue().filter(q => !same(q)));
     const x = ui.snow.sites.find(y => y.id === id); if (x) { x.steps[step].at = null; x.steps[step].mark = null; }
@@ -440,7 +485,7 @@ async function takeBack(id, step, kind) {
   const x = ui.snow.sites.find(y => y.id === id);
   if (kind === 'tick') await markStep(id, step, false); else await snowAct(id, step, kind === 'skip' ? 'unskip' : 'unagain');
   if (ui.err) return false;
-  layer('cheer', 'cheer').innerHTML = '';
+  clearTimeout(cheerTimer); layer('cheer', 'cheer').innerHTML = ''; if (ui.lit) delete ui.lit[id];
   if (geo.undo && geo.undo.id === id) geo.undo = null;
   toast({ title: x.name, text: kind === 'skip' ? 'Back on the list' : `Undone. No longer marked ${DONE_WORD[step].toLowerCase()}${kind === 'again' ? ' again' : ''}.`, icon: 'undo', ms: 4000 });
   render();
@@ -887,18 +932,19 @@ function mapList(d) {
   const sel = geo.sel && geo.sel.site, far = x => d.me ? metres([d.me.t.lat, d.me.t.lng], x.ll) : 0;
   const sec = ui.sections, myId = tablet() ? ui.me.truck.id : d.L.my_truck, by = listBy();
   // Needs you now, then waiting (a salt truck's sites that aren't plowed yet), then the rest, then done.
-  const rank = x => x.left.length ? (x.wait ? 1 : 0) : x.s.done_at || x.mineDone ? 3 : 2;
+  const restRank = x => x.left.length ? (x.wait ? 1 : 0) : x.s.done_at || x.mineDone ? 3 : 2;
+  const rank = x => { const l = litOf(x.s.id); return l && l.rank !== undefined ? l.rank : (ranks[x.s.id] = restRank(x)); }; // a lit row stays put
   const order = xs => xs.map((x, i) => ({ x, i, r: rank(x), m: far(x) })).sort((p, q) => p.r - q.r || (p.r < 2 ? p.m - q.m : 0) || p.i - q.i).map(o => o.x);
   const count = (n, of, word) => d.open ? `${n} of ${of} ${word}` : `${of} site${of === 1 ? '' : 's'}`;
   const row = x => {
-    const s = x.s, g = SNOW_GROUPS.find(q => q[0] === s.group), uid = by === 'area' && sec && s.steps.plow.need && sec.map[s.id];
+    const s = x.s, lit = litRow(s.id), g = SNOW_GROUPS.find(q => q[0] === s.group), uid = by === 'area' && sec && s.steps.plow.need && sec.map[s.id];
     const pills = STEPS.filter(([k]) => s.steps[k].need).map(([k, name]) => `<i class="st-${k}${s.steps[k].at ? ' y' : s.steps[k].skip ? ' k' : ''}">${s.steps[k].at ? DONE_WORD[k] + (s.steps[k].again ? ' x' + (s.steps[k].again.n + 1) : '') : s.steps[k].skip ? "Can't" : name}</i>`).join('');
     const now = s.now && s.now.length ? `<em class="ml-now">${esc(s.now[0].truck)} here now</em>` : '';
     const why = x.skip ? `<em class="ml-skip">${CANT[x.skip.k][0].toUpperCase() + CANT[x.skip.k].slice(1)}: ${esc(x.skip.reason)}</em>` : '';
     const who = uid ? `<u class="ml-who${uid === myId ? ' me' : ''}">${uid === myId ? 'Yours to plow' : 'Plows: ' + esc(secName(uid))}</u>` : '';
     const end = s.done_at ? '<span class="ml-end ok"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>'
       : x.wait ? '<span class="ml-end wait">Not plowed</span>' : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.skip ? '<span class="ml-end skip">Skipped</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
-    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${who}${now}${why}<span class="ml-steps">${pills}</span></span>${end}</button>`;
+    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}${lit ? lit.cls : ''}"${lit ? lit.style : ''} data-act="map-pick" data-id="${esc(s.id)}"${lit ? ` data-lit="${esc(s.id)}"` : ''}><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `${who}${now}${why}<span class="ml-steps">${pills}</span>`}</span>${lit ? lit.icon + lit.over : end}</button>`;
   };
   let body;
   if (by === 'area') body = SNOW_GROUPS.map(([g, name, color]) => {
@@ -1336,7 +1382,7 @@ const SCREENS = {
           if (can) return `<button class="${cls}" data-act="mark" data-id="${esc(s.id)}" data-step="${k}" data-on="${st.at ? '' : '1'}">${inner}</button>`;
           return `<div class="${cls}">${inner}</div>`;
         }).join('');
-        const p = s.steps.plow.at, sa = s.steps.salt.at;
+        const p = s.steps.plow.at, sa = s.steps.salt.at, lit = litRow(s.id);
         const note = s.now ? `<span class="sn-st sn-now"><i></i>${esc(s.now[0].truck)} here now</span>`
           : p && sa && sa < p ? '<span class="sn-st sn-past">Salted before plow</span>' : '';
         const detail = ui.snowOpen !== s.id ? '' : `<div class="sn-detail">${s.note ? `<div><b>Note</b> · ${esc(s.note)}</div>` : ''}${(s.visits || []).map(v => {
@@ -1345,7 +1391,7 @@ const SCREENS = {
             v.counts || v.open ? '' : ' <span class="muted">(too short to count)</span>'}</div>`;
         }).join('')}${STEPS.filter(([k]) => s.steps[k].mark).map(([k, label]) => `<div><b>${label}</b> · ticked by ${esc(s.steps[k].mark.by)} at ${time(s.steps[k].mark.at)}</div>`).join('')}${
           !s.visits && !STEPS.some(([k]) => s.steps[k].mark) ? '<div class="muted">No truck has stopped here yet.</div>' : ''}</div>`;
-        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}"><button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color};--gc:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${note}</button><div class="sn-steps">${cells}</div>${detail}</div>`;
+        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}${lit ? lit.cls : ''}"${lit ? `${lit.style} data-lit="${esc(s.id)}"` : ''}>${lit ? lit.over : ''}<button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color};--gc:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${lit ? lit.text : note}</button><div class="sn-steps">${cells}</div>${detail}</div>`;
       }).join('');
       return rows ? `<div class="sn-group"><div class="sn-gh"><span class="sn-dot" style="background:${color}"></span>${esc(name)}<span class="muted">${idle ? gs.length : `${gs.filter(s => s.done_at).length} of ${gs.length}`}</span></div>${rows}</div>` : '';
     }).join('');

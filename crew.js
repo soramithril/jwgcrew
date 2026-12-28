@@ -158,16 +158,16 @@ function metresFromShop(c) {
 }
 
 // ---------- trucks ----------
-// The pick list in sections: yours first (what the office set, one named after you, your last one), then by kind of vehicle. "No vehicle" is last,
+// The pick list in sections: suggested first (what the office set, then one named after you, then your last one), then by kind of vehicle. "No vehicle" is last,
 // or for office people (017) it is called Office and is first. The kind comes from the Geotab name.
 const KINDS = [['Hinos', /hino/i], ['Trucks and vans', /^(?!.*(hino|tractor|loader|skid|kubota))/i], ['Tractors, loader and Kubotas', /^(?!.*hino).*(tractor|loader|skid|kubota)/i]];
 const kindRank = t => /tractor/i.test(t.name) ? 0 : /kubota/i.test(t.name) ? 2 : 1; // tractors, then the loader and skid steer, then the Kubotas
 const noTruck = () => ({ id: 'none', name: office() ? 'Office' : 'No vehicle (shop / yard)' });
+const named = t => { const me = first().replace(/[^\w]/g, ''); return !!me && new RegExp('\\b' + me + '\\b', 'i').test(t.name); };
 const truckGroups = () => {
-  const me = first().replace(/[^\w]/g, ''), named = me ? new RegExp('\\b' + me + '\\b', 'i') : null, pick = ui.me.vehicle && ui.me.vehicle.pick;
-  const set = usual().map(u => u.id), mine = t => set.includes(t.id) || named && named.test(t.name) || t.id === ui.me.last_truck;
-  const yours = ui.me.trucks.filter(mine).sort((a, b) => (b.id === pick) - (a.id === pick) || set.includes(b.id) - set.includes(a.id)), rest = ui.me.trucks.filter(t => !mine(t));
-  return [['Yours', (office() ? [noTruck()] : []).concat(yours)], ...KINDS.map(([title, re]) => [title, rest.filter(t => re.test(t.name)).sort((a, b) => kindRank(a) - kindRank(b))]), ['Not driving', office() ? [] : [noTruck()]]].filter(([, l]) => l.length);
+  const pick = ui.me.vehicle && ui.me.vehicle.pick, set = usual().map(u => u.id), mine = t => set.includes(t.id) || named(t) || t.id === ui.me.last_truck;
+  const yours = ui.me.trucks.filter(mine).sort((a, b) => (b.id === pick) - (a.id === pick) || set.includes(b.id) - set.includes(a.id) || named(b) - named(a)), rest = ui.me.trucks.filter(t => !mine(t));
+  return [['Suggested', (office() ? [noTruck()] : []).concat(yours)], ...KINDS.map(([title, re]) => [title, rest.filter(t => re.test(t.name)).sort((a, b) => kindRank(a) - kindRank(b))]), ['Not driving', office() ? [] : [noTruck()]]].filter(([, l]) => l.length);
 };
 // Set by the office (015): locked = one vehicle, nothing to pick. Otherwise a usual one for each kind of work, already picked, changeable.
 // 017: 'always' in the office works the same way, with Office as the one thing they're set to.
@@ -178,7 +178,10 @@ const WORK = { plow: 'plowing', salt: 'salting', day: 'daytime' };
 const nowIn = () => ui.me.shift.truck ? ui.me.shift.truck.id : 'none';
 const truckName = () => ui.me.shift.truck ? ui.me.shift.truck.name : office() ? 'Office' : 'No vehicle';
 
-const usualFor = id => { const w = usual().filter(u => u.id === id).map(u => WORK[u.work]); return w.length ? `<span class="muted">Yours for ${w.join(' and ')}</span>` : ''; };
+// Why a vehicle is suggested, in a few words under its name.
+const usualFor = t => { const w = usual().filter(u => u.id === t.id).map(u => WORK[u.work]);
+  const why = w.length ? `Yours for ${w.join(' and ')}` : t.id === 'none' ? '' : named(t) ? 'Has your name on it' : t.id === ui.me.last_truck ? 'You had this one last' : '';
+  return why ? `<span class="muted">${why}</span>` : ''; };
 
 function showTrucks(kind) {
   const ids = truckGroups().flatMap(([, l]) => l.map(t => t.id));
@@ -1337,7 +1340,7 @@ const SCREENS = {
     const sw = ui.truckFor === 'switch';
     return hero('jwg-truck', 'green', sw ? 'Switch vehicle' : 'Clock in', sw ? (office() ? 'Office or driving now?' : 'Which vehicle now?') : office() ? 'Office or driving today?' : 'Which vehicle today?',
       sw ? `Now: ${esc(truckName())}` : office() ? 'Driving? Pick the vehicle.' : "Pick the one you're driving or riding in.") + `
-      ${truckGroups().map(([title, l]) => `<h3 class="names-h">${title}</h3><div class="names">${l.map(t => `<button class="who ${ui.truckPick === t.id ? 'on' : ''}" data-act="truck-pick" data-id="${esc(t.id)}"><span><b>${esc(t.name)}</b>${usualFor(t.id)}</span>${
+      ${truckGroups().map(([title, l]) => `<h3 class="names-h">${title}</h3><div class="names">${l.map(t => `<button class="who ${ui.truckPick === t.id ? 'on' : ''}" data-act="truck-pick" data-id="${esc(t.id)}"><span><b>${esc(t.name)}</b>${usualFor(t)}</span>${
         ui.truckPick === t.id ? '<span class="sp"></span><span class="tick">Picked</span>' : ''}</button>`).join('')}</div>`).join('')}
       ${SP()}${foot(btn(sw && ui.truckBack ? 'tab-snow' : 'home', 'Cancel', 'ghost sm') + (sw
         ? btn('truck-switch', ui.truckPick === 'none' && office() ? 'Switch to Office' : 'Switch vehicle', '', !ui.truckPick || ui.truckPick === nowIn())

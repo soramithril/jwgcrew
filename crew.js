@@ -70,7 +70,9 @@ const tablet = () => !!(ui.me && ui.me.truck);
 const WIDE = matchMedia('(min-width:900px) and (orientation:landscape) and (min-height:600px)');
 const split = () => tablet() || WIDE.matches;
 // Night colours from 5 pm to 7 am, so the screen doesn't glare in a dark cab.
-const isNight = () => { const h = Number(fHm.format(new Date()).slice(0, 2)); return h >= 17 || h < 7; };
+// While testing, Day or Night can be picked by hand (Clock screen, and Switch truck on the test tablet).
+const lightPick = () => { const v = localStorage.getItem('jwgcrew.light'); return v === 'day' || v === 'night' ? v : ''; };
+const isNight = () => { if (lightPick()) return lightPick() === 'night'; const h = Number(fHm.format(new Date()).slice(0, 2)); return h >= 17 || h < 7; };
 
 function phoneLabel() {
   const u = navigator.userAgent;
@@ -833,7 +835,7 @@ function routeFor(d, c) {
   return geo.route;
 }
 const routeText = r => `${r.metres < 950 ? Math.max(100, Math.round(r.metres / 100) * 100) + ' m' : (r.metres / 1000).toFixed(1) + ' km'}, about ${Math.max(1, Math.round(r.minutes))} min`;
-const mapUp = () => document.getElementById('app').scrollTo({ top: 0, behavior: CALM.matches ? 'auto' : 'smooth' }); // on a phone the map may be scrolled away
+const mapUp = () => scrollTo({ top: 0, behavior: CALM.matches ? 'auto' : 'smooth' }); // on a phone the map may be scrolled away
 function fitRoute(r) {
   const xs = r.line.map(p => p[0]), ys = r.line.map(p => p[1]);
   geo.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 80, bottom: 50, left: 60, right: 60 }, maxZoom: 16, duration: 600 });
@@ -1104,7 +1106,10 @@ const fel = (name, cls = '') => {
   const a = typeof ART[name] === 'function' ? ART[name]() : ART[name];
   return a ? `<img class="fel art ${cls}" src="art/${a}.svg" alt="">` : '';
 };
-const lookBtn = () => `<div class="lookpick" role="group" aria-label="Pictures"><span>Pictures</span>${[['', 'New'], ['toon', 'Cartoons'], ['1', 'None']].map(([v, n]) =>
+const lightBtn = () => `<div class="lookpick" role="group" aria-label="Day or night"><span>Colours</span>${[['', 'Auto'], ['day', 'Day'], ['night', 'Night']].map(([v, n]) =>
+  `<button class="${lightPick() === v ? 'on' : ''}" data-act="light" data-v="${v}" aria-pressed="${lightPick() === v}">${n}</button>`).join('')}</div>`;
+const lookBtn = () => `${lightBtn()}
+  <div class="lookpick" role="group" aria-label="Pictures"><span>Pictures</span>${[['', 'New'], ['toon', 'Cartoons'], ['1', 'None']].map(([v, n]) =>
   `<button class="${lookNow() === v ? 'on' : ''}" data-act="look" data-v="${v}" aria-pressed="${lookNow() === v}">${n}</button>`).join('')}</div>
   <div class="lookpick" role="group" aria-label="Season"><span>Season</span>${[['', 'Auto'], ['winter', 'Winter'], ['summer', 'Summer']].map(([v, n]) =>
   `<button class="${seasonPick() === v ? 'on' : ''}" data-act="season" data-v="${v}" aria-pressed="${seasonPick() === v}">${n}</button>`).join('')}</div>`;
@@ -1230,7 +1235,7 @@ const SCREENS = {
 
   tswitch: () => hero('jwg-truck', 'slate', 'Testing', 'Switch this tablet to which truck?', `It is ${esc(ui.me.truck.name)} now. Only this test tablet can switch.`) + `
     <div class="names">${ui.testTrucks.map((t, i) => `<button class="who${t.id === ui.me.truck.id ? ' on' : ''}" data-act="tswitch-pick" data-i="${i}"><b>${esc(t.name)}</b><span class="sp"></span><span class="muted">${JOB[t.does]}</span></button>`).join('')}</div>
-    ${SP()}${foot(btn('tswitch-back', 'Back', 'ghost sm'))}`,
+    ${lightBtn()}${SP()}${foot(btn('tswitch-back', 'Back', 'ghost sm'))}`,
 
   section: () => {
     const s = ui.snow && ui.snow.sites && ui.snow.sites.find(x => x.id === ui.secPick), cur = (ui.sections.map[ui.secPick]) || '';
@@ -1576,6 +1581,7 @@ const ACTS = {
       { padding: { top: 80, bottom: 50, left: 60, right: 60 }, maxZoom: 15, duration: 600 });
   },
   'map-all': () => { mapUp(); fitMap(mapData(), false); },
+  light: el => { localStorage.setItem('jwgcrew.light', el.dataset.v || ''); render(); },
   season: el => { localStorage.setItem('jwgcrew.season', el.dataset.v || ''); render(); },
   look: el => { localStorage.setItem('jwgcrew.plain', el.dataset.v || ''); render(); },
   'tab-timeoff': () => { ui.err = ''; ui.toAsk = null; ui.view = 'timeoff'; render(); loadMe(); },

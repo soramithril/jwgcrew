@@ -3,7 +3,7 @@
 
 const sb = supabase.createClient(JWG.url, JWG.key);
 const TZ = 'America/Toronto';
-const TABS = ['today', 'phones', 'review', 'week', 'callouts', 'timeoff'];
+const TABS = ['today', 'phones', 'review', 'week', 'callouts', 'timeoff', 'vehicles'];
 
 let tab = 'today';
 let started = false;
@@ -184,7 +184,7 @@ function showTab(name) {
   document.querySelectorAll('.otab').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   for (const t of TABS) $('tab-' + t).hidden = t !== name;
   clearError();
-  ({ today: loadToday, phones: loadPhones, review: loadReview, week: loadWeek, callouts: loadCallouts, timeoff: loadTimeoff })[name]();
+  ({ today: loadToday, phones: loadPhones, review: loadReview, week: loadWeek, callouts: loadCallouts, timeoff: loadTimeoff, vehicles: loadVehicles })[name]();
 }
 
 function setBadge(id, n) {
@@ -244,11 +244,11 @@ async function loadToday() {
     const lpFlags = lp && lp.flags && lp.flags.length ? ` <span class="pill p-org">${esc(lp.flags.map(flagWords).join(', '))}</span>` : '';
     const lateIn = r.late && r.state !== 'off' ? ' <span class="pill p-bad">Late</span>' : '';
     return `<tr>
-      <td><b>${esc(r.name)}</b></td>
+      <td class="tname"><b>${esc(r.name)}</b></td>
       <td>${statusPill(r)}${lateIn}</td>
-      <td>${r.state !== 'off' && r.truck ? esc(r.truck) : '<span class="muted">—</span>'}</td>
-      <td>${r.scheduled ? esc(fmtClock(r.scheduled.start) + ' – ' + fmtClock(r.scheduled.end)) : '<span class="muted">not scheduled</span>'}</td>
-      <td>${lp ? esc(KIND[lp.kind] || lp.kind) + ' ' + esc(fmtWhen(lp.at)) + lpFlags : '<span class="muted">—</span>'}</td>
+      <td data-l="Vehicle" class="${r.state !== 'off' && r.truck ? '' : 'none'}">${r.state !== 'off' && r.truck ? esc(r.truck) : '<span class="muted">—</span>'}</td>
+      <td data-l="Scheduled" class="${r.scheduled ? '' : 'none'}">${r.scheduled ? esc(fmtClock(r.scheduled.start) + ' – ' + fmtClock(r.scheduled.end)) : '<span class="muted">not scheduled</span>'}</td>
+      <td data-l="Last punch" class="${lp ? '' : 'none'}">${lp ? esc(KIND[lp.kind] || lp.kind) + ' ' + esc(fmtWhen(lp.at)) + lpFlags : '<span class="muted">—</span>'}</td>
     </tr>`;
   }).join('');
 
@@ -259,7 +259,7 @@ async function loadToday() {
 
   el.innerHTML = `<div class="og">
     <section class="sec full"><h2>Right now <span class="pill p-ok">${onNow} on the clock</span></h2>
-      ${rows.length ? `<div class="scroll"><table><tr><th>Name</th><th>Status</th><th>Truck</th><th>Scheduled</th><th>Last punch</th></tr>${body}</table></div>` : '<p class="empty">No active crew.</p>'}
+      ${rows.length ? `<div class="scroll"><table class="stack"><tr><th>Name</th><th>Status</th><th>Truck</th><th>Scheduled</th><th>Last punch</th></tr>${body}</table></div>` : '<p class="empty">No active crew.</p>'}
       <p class="muted">Updates every 30 seconds. Overnight shifts count on the day they started.</p></section>
     <section class="sec full"><h2>Late or not in ${late.length ? `<span class="pill p-bad">${late.length}</span>` : ''}</h2>${lateList}</section>
   </div>`;
@@ -290,12 +290,12 @@ async function loadPhones() {
     : '<p class="empty">No phones set up yet.</p>';
 
   const trucksHtml = trucks.length
-    ? `<div class="scroll"><table><tr><th>Truck</th><th>Last left the yard</th><th>Last back in the yard</th><th>On the phones</th><th></th></tr>
+    ? `<div class="scroll"><table class="stack"><tr><th>Truck</th><th>Last left the yard</th><th>Last back in the yard</th><th>On the phones</th><th></th></tr>
       ${trucks.map((t) => `<tr${t.hidden ? ' class="dim"' : ''}>
-        <td><b>${esc(t.name)}</b></td>
-        <td>${t.last_out ? esc(fmtWhen(t.last_out)) : '<span class="muted">—</span>'}</td>
-        <td>${t.last_back ? esc(fmtWhen(t.last_back)) : '<span class="muted">—</span>'}</td>
-        <td>${t.hidden ? '<span class="pill p-g">Hidden</span>' : '<span class="pill p-ok">Shown</span>'}</td>
+        <td class="tname"><b>${esc(t.name)}</b></td>
+        <td data-l="Last left the yard">${t.last_out ? esc(fmtWhen(t.last_out)) : '<span class="muted">—</span>'}</td>
+        <td data-l="Last back">${t.last_back ? esc(fmtWhen(t.last_back)) : '<span class="muted">—</span>'}</td>
+        <td data-l="On the phones">${t.hidden ? '<span class="pill p-g">Hidden</span>' : '<span class="pill p-ok">Shown</span>'}</td>
         <td><button class="sb" data-hide="${esc(t.id)}" data-to="${t.hidden ? '0' : '1'}">${t.hidden ? 'Show' : 'Hide'}</button></td></tr>`).join('')}</table></div>`
     : '<p class="empty">No trucks yet.</p>';
 
@@ -319,6 +319,58 @@ async function loadPhones() {
     if (!confirm(`Reset ${b.dataset.name}? It stops working until it is set up again and you OK it.`)) return;
     act(b, () => rpc('tc_admin_device_set', { p_id: b.dataset.reset, p_status: 'revoked' }), loadPhones);
   }));
+}
+
+// ---------- Vehicles: who drives what (015) ----------
+const vehKind = (c) => c.locked ? 'locked' : c.plow || c.salt || c.day ? 'usual' : 'own';
+async function loadVehicles() {
+  let data;
+  try { data = await rpc('tc_admin_vehicles'); } catch (err) { showError(err.message); return; }
+  if (tab === 'vehicles') renderVehicles(data, null);
+}
+function renderVehicles(data, openId, saved) {
+  const el = $('tab-vehicles');
+  const name = (id) => { const t = data.trucks.find((x) => x.id === id); return t ? t.name : 'a vehicle that is hidden or gone'; };
+  const opts = (cur, none) => `<option value="">${none}</option>` + data.trucks.map((t) => `<option value="${esc(t.id)}"${t.id === cur ? ' selected' : ''}>${esc(t.name)}</option>`).join('')
+    + (cur && !data.trucks.some((t) => t.id === cur) ? '<option value="" selected>Hidden or gone, pick another</option>' : '');
+  const words = (c) => ({
+    locked: () => `<span class="pill p-ok">Always</span> ${esc(name(c.locked))}`,
+    usual: () => [['plow', 'Plowing'], ['salt', 'Salting'], ['day', 'Daytime']].filter(([k]) => c[k]).map(([k, w]) => `<span class="pill p-org">${w}</span> ${esc(name(c[k]))}`).join('<br>'),
+    own: () => '<span class="muted">Picks their own</span>',
+  })[vehKind(c)]();
+  const form = (c) => {
+    const k = vehKind(c), r = (v, title, text) => `<label class="ck vk"><input type="radio" name="vk" value="${v}"${k === v ? ' checked' : ''}><span><b>${title}</b><span class="muted">${text}</span></span></label>`;
+    return `<form class="edit vform">
+      ${r('own', 'Picks their own', 'They choose from the list when they clock in.')}
+      ${r('locked', 'Always the same vehicle', 'Nothing to pick. They go straight into it.')}
+      <div class="vsub" data-for="locked"><label>Vehicle<select name="locked">${opts(c.locked, 'Pick a vehicle')}</select></label></div>
+      ${r('usual', 'Depends on the work', 'The right one is already picked. They can still change it.')}
+      <div class="vsub" data-for="usual">
+        <label>When plowing<select name="plow">${opts(c.plow, 'They pick')}</select></label>
+        <label>When only salting<select name="salt">${opts(c.salt, 'They pick')}</select></label>
+        <label>Daytime work (bins, junk)<select name="day">${opts(c.day, 'They pick')}</select></label></div>
+      <div class="acts"><button class="sb go big" type="submit">Save</button><button class="sb big" type="button" data-cancel>Cancel</button></div></form>`;
+  };
+  el.innerHTML = `<div class="og"><section class="sec full"><h2>Who drives what</h2>
+    <p class="muted">This sets what each person sees when they clock in. The app goes by the call-out: snow means plowing, salt means only salting. With no call-out on, 5 am to 5 pm counts as daytime work. At night with no call-out on, they pick.</p>
+    ${data.crew.map((c) => `<div class="dev${c.id === openId ? ' vopen' : ''}" data-crew="${esc(c.id)}"><div class="info"><b>${esc(c.name)}</b>${c.id === saved ? ' <span class="pill p-ok">Saved</span>' : ''}<div>${words(c)}</div></div>
+      ${c.id === openId ? form(c) : '<button class="sb big" type="button" data-change>Change</button>'}</div>`).join('') || '<p class="empty">No active crew.</p>'}
+    <p class="muted">Someone missing? Add them to the crew in the dashboard first. Then they show up here.</p></section></div>`;
+  el.querySelectorAll('[data-change]').forEach((b) => b.addEventListener('click', () => renderVehicles(data, b.closest('.dev').dataset.crew)));
+  const f = el.querySelector('.vform'); if (!f) return;
+  const show = () => f.querySelectorAll('.vsub').forEach((s) => { s.hidden = s.dataset.for !== f.elements.vk.value; });
+  f.addEventListener('change', () => { show(); f.elements.locked.setCustomValidity(''); f.elements.plow.setCustomValidity(''); }); show();
+  f.querySelector('[data-cancel]').addEventListener('click', () => renderVehicles(data, null));
+  f.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const k = f.elements.vk.value, v = (n, on) => k === on && f.elements[n].value || null;
+    const a = { p_crew: openId, p_locked: v('locked', 'locked'), p_plow: v('plow', 'usual'), p_salt: v('salt', 'usual'), p_day: v('day', 'usual') };
+    if (k === 'locked') f.elements.locked.setCustomValidity(a.p_locked ? '' : 'Pick the vehicle.');
+    if (k === 'usual') f.elements.plow.setCustomValidity(a.p_plow || a.p_salt || a.p_day ? '' : 'Pick at least one vehicle.');
+    if (!f.reportValidity()) return;
+    let fresh;
+    act(f.querySelector('[type=submit]'), async () => { fresh = await rpc('tc_admin_vehicle_set', a); }, async () => renderVehicles(fresh, null, a.p_crew));
+  });
 }
 
 // ---------- Needs a look ----------
@@ -479,7 +531,7 @@ async function loadWeek() {
     for (const d of r.days || []) (byDate[d.date] = byDate[d.date] || []).push(d);
     const cells = dates.map((date) => {
       const shifts = byDate[date] || [];
-      const open = `<td class="daycell" tabindex="0" role="button" data-crew="${esc(r.crew_id)}" data-date="${date}">`;
+      const open = `<td class="daycell${shifts.length ? '' : ' none'}" data-l="${esc(fmtDay(date))}" tabindex="0" role="button" data-crew="${esc(r.crew_id)}" data-date="${date}">`;
       if (!shifts.length) return open + '<span class="muted">—</span></td>';
       return open + shifts.map((s) => {
         const span = `${fmtTime(s.start)} – ${s.end ? fmtTime(s.end) : 'now'}`;
@@ -489,7 +541,7 @@ async function loadWeek() {
         return `<b>${esc(fmtHours(s.hours))}</b><span class="muted">${esc(span)}</span>${brk}${truck}${chk}`;
       }).join('<br>') + '</td>';
     }).join('');
-    return `<tr><td><b>${esc(r.name)}</b></td>${cells}<td class="tot">${esc(fmtHours(r.total_hours))}</td></tr>`;
+    return `<tr><td class="tname"><b>${esc(r.name)}</b><button class="sb alldays" type="button">All days</button></td>${cells}<td class="tot">${esc(fmtHours(r.total_hours))}</td></tr>`;
   }).join('');
 
   const isThis = ws === sundayOf(todayStr());
@@ -503,7 +555,7 @@ async function loadWeek() {
       <button class="sb go" id="wkIif"${rows.length ? '' : ' disabled'}>QuickBooks file</button>
     </div>
     ${rows.length ? `<div class="scroll"><table class="wk"><tr><th>Name</th>${head}<th>Total</th></tr>${body}</table></div>` : '<p class="empty">No hours this week.</p>'}
-    <p class="muted"><b>Click any day</b> to see its punches, fix a time, or add a punch someone missed.</p>
+    <p class="muted"><b>Tap any day</b> to see its punches, fix a time, or add a punch someone missed.</p>
     <div id="day"></div>
     <p class="muted">Sunday to Saturday. Hours are clock-in to clock-out, less any unpaid break. Overnight shifts count on the day they started. A shift still open shows its hours so far and ends in “now”; it is left out of both files until it has a clock-out. Hover a truck to see when it got back to the yard.</p>
     <p class="muted">QuickBooks file: names must match QuickBooks exactly. Import it with File → Utilities → Import → IIF Files.</p>
@@ -517,6 +569,7 @@ async function loadWeek() {
     c.addEventListener('click', go);
     c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
   });
+  el.querySelectorAll('.alldays').forEach((b) => b.addEventListener('click', () => { b.textContent = b.closest('tr').classList.toggle('all') ? 'Days worked' : 'All days'; }));
   $('wkCsv').addEventListener('click', downloadCsv);
   $('wkIif').addEventListener('click', (e) => downloadIif(e.currentTarget));
 }
@@ -819,11 +872,11 @@ async function loadTimeoff() {
       </form></div>`).join('')
     : '<p class="empty">No time off waiting.</p>';
 
-  const answeredHtml = answered.length ? `<div class="scroll"><table><tr><th>Name</th><th>Days</th><th>Kind</th><th>Answer</th><th>Note</th><th>Answered</th></tr>
-      ${answered.map((t) => `<tr><td><b>${esc(t.crew_name)}</b></td><td>${esc(fmtRange(t.start, t.end))}</td><td>${esc(t.kind_label || t.kind)}</td>
+  const answeredHtml = answered.length ? `<div class="scroll"><table class="stack"><tr><th>Name</th><th>Days</th><th>Kind</th><th>Answer</th><th>Note</th><th>Answered</th></tr>
+      ${answered.map((t) => `<tr><td class="tname"><b>${esc(t.crew_name)}</b></td><td data-l="Days">${esc(fmtRange(t.start, t.end))}</td><td data-l="Kind">${esc(t.kind_label || t.kind)}</td>
         <td>${t.status === 'approved' ? '<span class="pill p-ok">OK’d</span>' : '<span class="pill p-bad">Not OK’d</span>'}</td>
-        <td>${t.decision_note ? esc(t.decision_note) : '<span class="muted">—</span>'}</td>
-        <td>${t.decided_at ? esc(fmtWhen(t.decided_at)) : ''}</td></tr>`).join('')}</table></div>`
+        <td data-l="Note" class="${t.decision_note ? '' : 'none'}">${t.decision_note ? esc(t.decision_note) : '<span class="muted">—</span>'}</td>
+        <td data-l="Answered">${t.decided_at ? esc(fmtWhen(t.decided_at)) : ''}</td></tr>`).join('')}</table></div>`
     : '<p class="empty">Nothing answered lately.</p>';
 
   el.innerHTML = `<div class="og">

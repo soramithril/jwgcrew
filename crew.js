@@ -161,16 +161,23 @@ function metresFromShop(c) {
 // The pick list: the office's visible trucks, then "No truck" last.
 const truckList = () => {
   const me = first().replace(/[^\w]/g, ''), mine = me ? new RegExp('\\b' + me + '\\b', 'i') : null, last = ui.me.last_truck;
-  const rank = t => mine && mine.test(t.name) ? 0 : t.id === last ? 1 : 2; // one named after you, then your last one, then the rest
+  const set = usual().map(u => u.id);
+  const rank = t => set.length && t.id === ui.me.vehicle.pick ? -2 : set.includes(t.id) ? -1 : mine && mine.test(t.name) ? 0 : t.id === last ? 1 : 2; // the ones the office set for you, one named after you, your last one, then the rest
   return ui.me.trucks.slice().sort((a, b) => rank(a) - rank(b)).concat([{ id: 'none', name: 'No vehicle (shop / yard)' }]);
 };
+// Set by the office (015): locked = one vehicle, nothing to pick. Otherwise a usual one for each kind of work, already picked, changeable.
+const locked = () => ui.me.vehicle && ui.me.vehicle.locked || null;
+const usual = () => ui.me.vehicle && ui.me.vehicle.mine || [];
+const WORK = { plow: 'plowing', salt: 'salting', day: 'daytime' };
 const truckName = () => ui.me.shift.truck ? ui.me.shift.truck.name : 'No vehicle';
+
+const usualFor = id => { const w = usual().filter(u => u.id === id).map(u => WORK[u.work]); return w.length ? `<span class="muted">Yours for ${w.join(' and ')}</span>` : ''; };
 
 function showTrucks(kind) {
   const ids = truckList().map(t => t.id);
   ui.truckFor = kind; ui.err = '';
   // Clock in: last truck pre-picked so most days it's one tap. Switch: start on the truck they're in now.
-  const pre = kind === 'in' ? ui.me.last_truck : (ui.me.shift.truck ? ui.me.shift.truck.id : 'none');
+  const pre = kind === 'in' ? (usual().length ? ui.me.vehicle.pick : ui.me.last_truck) : (ui.me.shift.truck ? ui.me.shift.truck.id : 'none');
   ui.truckPick = ids.includes(pre) ? pre : null;
   ui.view = 'truck'; render();
   if (kind === 'in') warmGps();
@@ -860,8 +867,10 @@ const listToggle = () => `<div class="seg"><button class="${listBy() === 'own' ?
 function cantTick(d) {
   if (tablet() || !d.S || (d.S.my_steps || []).length) return null;
   const go = (act, label) => `<button class="btn mc-done" data-act="${act}">${label}</button>`;
-  if (!ui.me.shift) return { title: 'Clock in to tick sites', text: 'You pick your vehicle when you clock in. Then you can tick sites here.', btn: go('tab-clock', 'Go to clock in') };
-  const t = ui.me.shift.truck;
+  if (!ui.me.shift) return { title: 'Clock in to tick sites', text: locked() ? 'Then you can tick sites here.' : 'You pick your vehicle when you clock in. Then you can tick sites here.', btn: go('tab-clock', 'Go to clock in') };
+  const t = ui.me.shift.truck, l = locked();
+  if (l && t && t.id === l.id) return { title: "This vehicle doesn't do snow sites", text: `The office set you to ${esc(l.name)}. Call them if that's wrong.`, btn: '' };
+  if (l) return { title: `You're set to ${esc(l.name)}`, text: 'Switch to it to tick sites.', btn: go('snow-truck', `Switch to ${esc(l.name)}`) };
   return t ? { title: "This vehicle doesn't do snow sites", text: `You're in ${esc(t.name)}. If that's wrong, switch to the one you're driving.`, btn: go('snow-truck', 'Switch vehicle') }
     : { title: 'No vehicle picked', text: 'Pick the one you\'re driving. Then you can tick sites.', btn: go('snow-truck', 'Pick your vehicle') };
 }
@@ -1288,7 +1297,7 @@ const SCREENS = {
       return sceneTop() + ringHero({ name: 'wheel', tone: 'green', kick: 'On the clock', ms: worked, sub: `Since ${dayTime(since)}`, frac: worked / len, live: true, note: 'Lunch is paid' }) + noteCard + `
         <div class="card">${row("Today's shift", shiftText(me.today))}${row('Vehicle', esc(truckName()))}${row('This week so far', hrs(me.week_hours))}
           ${me.shift.truck_back ? `<p class="muted">Vehicle back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
-        ${btn('switch-truck', 'Switch vehicle', 'ghost sm')}
+        ${!locked() ? btn('switch-truck', 'Switch vehicle', 'ghost sm') : me.shift.truck && me.shift.truck.id === locked().id ? '' : btn('truck-lock', `Switch to ${esc(locked().name)}`, 'ghost sm')}
         ${punches}${pushCard()}
         ${btn('break-ask', 'Unpaid break (slow day only)', 'ghost sm')}${lookBtn()}
         ${SP()}${foot(btn('clock_out', 'Clock out', 'red'), 'clock')}`;
@@ -1311,7 +1320,7 @@ const SCREENS = {
     const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'truck';
     return sceneTop() + ringHero({ name: look, tone: 'green', kick: `${greet()}, ${esc(first())}`, big: 'Ready', sub: t ? `Shift starts ${hm(t.start)}` : 'when you are',
       note: t || c ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in." }) + noteCard + calloutCard() + `
-      <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
+      <div class="card">${row("Today's shift", shiftText(t))}${locked() ? row('Your vehicle', esc(locked().name)) : ''}${row('This week so far', hrs(me.week_hours))}</div>
       ${punches}${installCard()}${pushCard()}${lookBtn()}${SP()}${foot(btn('clock_in', 'Clock in'), 'clock')}`;
   },
 
@@ -1319,7 +1328,7 @@ const SCREENS = {
     const sw = ui.truckFor === 'switch';
     return hero('jwg-truck', 'green', sw ? 'Switch vehicle' : 'Clock in', sw ? 'Which vehicle now?' : 'Which vehicle today?',
       sw ? `Now: ${esc(truckName())}` : "Pick the one you're driving or riding in.") + `
-      <div class="names">${truckList().map(t => `<button class="who ${ui.truckPick === t.id ? 'on' : ''}" data-act="truck-pick" data-id="${esc(t.id)}"><b>${esc(t.name)}</b>${
+      <div class="names">${truckList().map(t => `<button class="who ${ui.truckPick === t.id ? 'on' : ''}" data-act="truck-pick" data-id="${esc(t.id)}"><span><b>${esc(t.name)}</b>${usualFor(t.id)}</span>${
         ui.truckPick === t.id ? '<span class="sp"></span><span class="tick">Picked</span>' : ''}</button>`).join('')}</div>
       ${SP()}${foot(btn(sw && ui.truckBack ? 'tab-snow' : 'home', 'Cancel', 'ghost sm') + (sw
         ? btn('truck-switch', 'Switch vehicle', '', !ui.truckPick || ui.truckPick === (ui.me.shift.truck ? ui.me.shift.truck.id : 'none'))
@@ -1516,9 +1525,10 @@ const ACTS = {
   request: () => requestSetup('phone'),
   'request-truck': () => requestSetup('truck'),
   install: async () => { const a = installAsk; if (!a) return; a.prompt(); const r = await a.userChoice; installAsk = null; if (r.outcome === 'accepted') localStorage.setItem('jwgcrew.installed', '1'); render(); },
-  clock_in: () => showTrucks('in'),
+  clock_in: () => { const l = locked(); if (!l) return showTrucks('in'); ui.truckPick = l.id; startPunch('clock_in'); },
+  'truck-lock': () => { ui.truckBack = ui.view === 'snow'; ui.truckPick = locked().id; setTruck(); },
   'switch-truck': () => { ui.truckBack = false; showTrucks('switch'); },
-  'snow-truck': () => { ui.truckBack = true; showTrucks('switch'); },
+  'snow-truck': () => { ui.truckBack = true; if (locked()) return ACTS['truck-lock'](); showTrucks('switch'); },
   'truck-pick': el => { ui.truckPick = el.dataset.id; render(); },
   'truck-go': () => startPunch('clock_in'),
   'truck-switch': () => setTruck(),

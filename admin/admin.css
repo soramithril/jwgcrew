@@ -120,3 +120,33 @@ label.ck input{margin:0;width:16px;height:16px;accent-color:var(--ok)}
 .sec.day{box-shadow:inset 0 0 0 2px #b9d8c6;margin:12px 0}
 .sec.day .edit{border-top-color:#d5e2da}
 .dev.dim .info{color:var(--mute)}
+
+/* Vehicles: who drives what */
+.vopen{display:block}.vform{border-top-color:var(--line)}
+label.vk{align-items:flex-start;gap:10px;padding:6px 0}label.vk input{width:22px;height:22px;margin-top:2px;flex:none}label.vk .muted{display:block;font-weight:400}
+.vsub{display:flex;flex-direction:column;gap:10px;margin-left:32px}
+.alldays{display:none}
+
+/* On a phone: bigger to read and tap, and each table row becomes its own block instead of scrolling sideways. */
+@media (max-width:600px){
+  .o{padding:calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 24px)}
+  body{font-size:17px}.muted{font-size:15px}.pill{font-size:14px;white-space:normal}
+  input,textarea,select{font-size:17px;min-height:48px}select{width:100%}label.ck input{min-height:0}
+  .oh .fel,#whoEmail{display:none}.oh{gap:8px}.ohtxt{min-width:0}
+  .otabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .otab{min-height:56px;padding:6px 4px;font-size:15px;line-height:1.15;justify-content:center;text-align:center;flex-wrap:wrap}
+  .sb{font-size:16px;min-height:48px;padding:10px 16px}
+  .scroll{overflow:visible;margin:0}
+  .stack,.stack tbody,.wk,.wk tbody{display:block}.stack tr,.wk tr{display:block;border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:10px;position:relative}
+  .stack tr:first-child,.wk tr:first-child{display:none}
+  .stack td,.wk td,.wk td:first-child{display:block;position:static;border:0;padding:4px 0;text-align:left;font-size:16px}
+  .stack td.none,.wk tr:not(.all) td.none{display:none}
+  .stack td[data-l]::before,.wk td[data-l]::before{content:attr(data-l);display:block;font-size:14px;font-weight:600;color:var(--mute)}
+  .stack .tname b,.wk .tname b{font-size:19px}
+  .stack td[data-l]{display:flex;gap:10px;justify-content:space-between}.stack td[data-l]::before{flex:none}.stack td.none[data-l]{display:none}
+  .wk .daycell{border-top:1px solid var(--line);padding:10px 0;min-height:48px}.wk td .muted{font-size:15px}
+  .wk .tot{position:absolute;top:10px;right:12px;font-size:19px;padding:4px 0}.wk .tname{padding-right:110px}
+  .wk td.tname:first-child{display:flex;flex-direction:column;align-items:flex-start;gap:8px}.alldays{display:inline-block}
+  .weekbar h2{width:100%}
+  .vsub{margin-left:0}.vform .acts .sb{flex:1}
+}

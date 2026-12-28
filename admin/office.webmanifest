@@ -1,0 +1,10 @@
+{
+  "name": "JWG Crew Office",
+  "short_name": "JWG Office",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f3",
+  "theme_color": "#123d2a",
+  "icons": [{ "src": "../icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+}

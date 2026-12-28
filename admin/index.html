@@ -2,14 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#123d2a">
 <meta name="robots" content="noindex">
 <title>JWG Crew · Office</title>
+<link rel="manifest" href="office.webmanifest">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="JWG Office">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@800&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="admin.css?v=5">
+<link rel="stylesheet" href="admin.css?v=6">
 </head>
 <body>
 <div class="o"><div class="ow">
@@ -41,11 +45,12 @@
   <div id="app" hidden>
     <nav class="otabs" aria-label="Office sections">
       <button class="otab" type="button" data-tab="today">Today</button>
-      <button class="otab" type="button" data-tab="phones">Phones <span class="badge" id="badgePhones" hidden></span></button>
-      <button class="otab" type="button" data-tab="review">Needs a look <span class="badge" id="badgeReview" hidden></span></button>
-      <button class="otab" type="button" data-tab="week">Week</button>
-      <button class="otab" type="button" data-tab="callouts">Call-outs <span class="badge" id="badgeCallouts" hidden></span></button>
+      <button class="otab" type="button" data-tab="week">Hours</button>
       <button class="otab" type="button" data-tab="timeoff">Time off <span class="badge" id="badgeTimeoff" hidden></span></button>
+      <button class="otab" type="button" data-tab="review">Needs a look <span class="badge" id="badgeReview" hidden></span></button>
+      <button class="otab" type="button" data-tab="callouts">Call-outs <span class="badge" id="badgeCallouts" hidden></span></button>
+      <button class="otab" type="button" data-tab="vehicles">Vehicles</button>
+      <button class="otab" type="button" data-tab="phones">Phones <span class="badge" id="badgePhones" hidden></span></button>
     </nav>
 
     <section class="panel" id="tab-today" hidden></section>
@@ -54,11 +59,12 @@
     <section class="panel" id="tab-week" hidden></section>
     <section class="panel" id="tab-callouts" hidden></section>
     <section class="panel" id="tab-timeoff" hidden></section>
+    <section class="panel" id="tab-vehicles" hidden></section>
   </div>
 
 </div></div>
 <script src="../config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js"></script>
-<script src="admin.js?v=5"></script>
+<script src="admin.js?v=6"></script>
 </body>
 </html>

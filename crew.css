@@ -70,7 +70,7 @@ textarea{min-height:96px;resize:vertical}
 .code{font-size:34px;font-weight:800;text-align:center;letter-spacing:.2em;min-height:76px}
 .who{display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 14px;border-radius:16px;background:var(--card);box-shadow:var(--shadow);border:2px solid transparent;width:100%;text-align:left;font-size:18px;color:var(--ink)}
 .who.on{border-color:var(--go);background:var(--ok-bg)}
-.who b{font-size:20px}
+.who b{font-size:20px}.who>span>.muted{display:block}
 .av{width:40px;height:40px;border-radius:50%;background:var(--go);color:var(--on);display:grid;place-items:center;font-weight:800;flex:none}
 .names{display:flex;flex-direction:column;gap:10px}
 /* The foot: the main action and the tabs, always on screen at the bottom. */

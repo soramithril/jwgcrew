@@ -58,19 +58,19 @@
     return '<defs>' +
       // clouds
       '<linearGradient id="' + p + 'cl" gradientUnits="userSpaceOnUse" x1="-20" y1="-50" x2="20" y2="42">' +
-        '<stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#eef1ff"/><stop offset="1" stop-color="#c3cbee"/></linearGradient>' +
+        '<stop offset="0" stop-color="#ffffff"/><stop offset=".55" stop-color="#f3f6f5"/><stop offset="1" stop-color="#c6d2cd"/></linearGradient>' +
       '<linearGradient id="' + p + 'cd" gradientUnits="userSpaceOnUse" x1="-20" y1="-50" x2="20" y2="42">' +
         (night
-          ? '<stop offset="0" stop-color="#5c68a2"/><stop offset="1" stop-color="#2f3868"/>'
+          ? '<stop offset="0" stop-color="#4f8069"/><stop offset="1" stop-color="#244a38"/>'
           : '<stop offset="0" stop-color="#8d9cc4"/><stop offset="1" stop-color="#55648f"/>') +
         '</linearGradient>' +
       '<linearGradient id="' + p + 'cg" gradientUnits="userSpaceOnUse" x1="-20" y1="-50" x2="20" y2="42">' +
-        '<stop offset="0" stop-color="#e4e9fb"/><stop offset="1" stop-color="#a4afd8"/></linearGradient>' +
+        '<stop offset="0" stop-color="#e6eeea"/><stop offset="1" stop-color="#a7bab1"/></linearGradient>' +
       // moon
       '<linearGradient id="' + p + 'mn" gradientUnits="userSpaceOnUse" x1="-40" y1="-40" x2="30" y2="46">' +
-        '<stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#e6eaff"/><stop offset="1" stop-color="#aeb9e6"/></linearGradient>' +
+        '<stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#eefaf3"/><stop offset="1" stop-color="#a9d2bd"/></linearGradient>' +
       '<radialGradient id="' + p + 'mg" cx="50%" cy="50%" r="50%">' +
-        '<stop offset="0" stop-color="#b9c6ff" stop-opacity=".3"/><stop offset=".5" stop-color="#8f9eee" stop-opacity=".14"/><stop offset="1" stop-color="#8f9eee" stop-opacity="0"/></radialGradient>' +
+        '<stop offset="0" stop-color="#b5f0d0" stop-opacity=".3"/><stop offset=".5" stop-color="#74d3a3" stop-opacity=".14"/><stop offset="1" stop-color="#74d3a3" stop-opacity="0"/></radialGradient>' +
       '<mask id="' + p + 'mm" maskUnits="userSpaceOnUse" x="-60" y="-60" width="120" height="120">' +
         '<circle r="46" fill="#fff"/><circle cx="21" cy="-17" r="40" fill="#000"/></mask>' +
       // sun
@@ -89,12 +89,12 @@
       '<linearGradient id="' + p + 'dr" x1="0" y1="0" x2="0" y2="1">' +
         '<stop offset="0" stop-color="#dfe8ff"/><stop offset="1" stop-color="#7f99e6"/></linearGradient>' +
       // sculpting filters
-      clay(p + 'fl', { blur: 3.2, rim: 3.2, shade: '#4a56a0', shadeOp: night ? .5 : .42, lightOp: .95,
-                       dropBlur: 7, dropY: 9, dropX: 2, drop: night ? '#070b24' : '#24407a', dropOp: night ? .55 : .32 }) +
-      clay(p + 'fd', { blur: 3.2, rim: 3, shade: night ? '#10163a' : '#2c3a66', shadeOp: .6, light: night ? '#aab6f5' : '#e3eaff', lightOp: night ? .42 : .55,
-                       dropBlur: 7, dropY: 9, dropX: 2, drop: night ? '#060920' : '#24407a', dropOp: night ? .6 : .3 }) +
-      clay(p + 'fm', { blur: 2.6, rim: 2.6, shade: '#5662ad', shadeOp: .5, lightOp: 1,
-                       dropBlur: 8, dropY: 10, dropX: 3, drop: '#060a22', dropOp: .6 }) +
+      clay(p + 'fl', { blur: 3.2, rim: 3.2, shade: night ? '#2f6b4e' : '#5f7f92', shadeOp: night ? .5 : .42, lightOp: .95,
+                       dropBlur: 7, dropY: 9, dropX: 2, drop: night ? '#04140d' : '#24407a', dropOp: night ? .55 : .32 }) +
+      clay(p + 'fd', { blur: 3.2, rim: 3, shade: night ? '#0a2a1c' : '#2c3a66', shadeOp: .6, light: night ? '#a5ebc6' : '#e3eaff', lightOp: night ? .42 : .55,
+                       dropBlur: 7, dropY: 9, dropX: 2, drop: night ? '#04120b' : '#24407a', dropOp: night ? .6 : .3 }) +
+      clay(p + 'fm', { blur: 2.6, rim: 2.6, shade: '#4c9672', shadeOp: .5, lightOp: 1,
+                       dropBlur: 8, dropY: 10, dropX: 3, drop: '#04140d', dropOp: .6 }) +
       clay(p + 'fs', { blur: 4, rim: 4, shade: '#c9541a', shadeOp: .5, light: '#fffbe6', lightOp: .85,
                        dropBlur: 9, dropY: 10, dropX: 2, drop: '#1f4a8f', dropOp: .35 }) +
       '</defs>';
@@ -178,25 +178,25 @@
     var hillTop = 'M-1600 24 C-700 24 -200 27 0 22 C50 14 90 10 130 10 C210 10 290 26 360 46';
     var c1, c2, rim;
     if (summer) { c1 = night ? '#2f7d6c' : '#8fd66b'; c2 = night ? '#123f47' : '#3c9a57'; rim = night ? '#9fe8c8' : '#eaffc9'; }
-    else if (night) { c1 = '#434f96'; c2 = '#1f2756'; rim = '#aab8ff'; }
+    else if (night) { c1 = '#2f7a55'; c2 = '#123d2a'; rim = '#a5ebc6'; }
     else if (snowy) { c1 = '#6f8fd0'; c2 = '#44609f'; rim = '#eaf1ff'; }
     else { c1 = '#63b092'; c2 = '#3a7d69'; rim = '#d6f5e4'; }
     var o = '<svg class="jscene-ground" viewBox="0 0 360 70" preserveAspectRatio="xMaxYMax meet" aria-hidden="true" focusable="false"><defs>' +
       '<linearGradient id="' + p + 'hl" gradientUnits="userSpaceOnUse" x1="0" y1="8" x2="0" y2="70"><stop offset="0" stop-color="' + c1 + '"/><stop offset="1" stop-color="' + c2 + '"/></linearGradient>' +
       '<linearGradient id="' + p + 'hr" gradientUnits="userSpaceOnUse" x1="-80" y1="0" x2="360" y2="0"><stop offset="0" stop-color="' + rim + '" stop-opacity=".15"/><stop offset=".45" stop-color="' + rim + '" stop-opacity=".85"/><stop offset="1" stop-color="' + rim + '" stop-opacity=".2"/></linearGradient>' +
-      '<linearGradient id="' + p + 'sw" gradientUnits="userSpaceOnUse" x1="0" y1="-8" x2="0" y2="34"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#eef1ff"/><stop offset="1" stop-color="#c2caef"/></linearGradient>' +
+      '<linearGradient id="' + p + 'sw" gradientUnits="userSpaceOnUse" x1="0" y1="-8" x2="0" y2="34"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#f1f7f4"/><stop offset="1" stop-color="#bfd6ca"/></linearGradient>' +
       '<filter id="' + p + 'hs" x="-5%" y="-80%" width="110%" height="260%" color-interpolation-filters="sRGB">' +
         '<feGaussianBlur in="SourceAlpha" stdDeviation="6" result="b"/><feOffset in="b" dy="-4" result="o"/>' +
-        '<feFlood flood-color="' + (night ? '#050819' : '#1d3a73') + '" flood-opacity="' + (night ? .55 : .28) + '"/><feComposite in2="o" operator="in" result="d"/>' +
+        '<feFlood flood-color="' + (night ? '#03100a' : '#1d3a73') + '" flood-opacity="' + (night ? .55 : .28) + '"/><feComposite in2="o" operator="in" result="d"/>' +
         '<feMerge><feMergeNode in="d"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
-      clay(p + 'fw', { blur: 2.2, rim: 2, shade: '#5a67b4', shadeOp: .5, lightOp: 1,
-                       dropBlur: 4, dropY: 4, dropX: 0, drop: night ? '#070a22' : '#1f3566', dropOp: night ? .55 : .35 }) +
+      clay(p + 'fw', { blur: 2.2, rim: 2, shade: night ? '#5f9a7d' : '#6f8fa8', shadeOp: .5, lightOp: 1,
+                       dropBlur: 4, dropY: 4, dropX: 0, drop: night ? '#04140d' : '#1f3566', dropOp: night ? .55 : .35 }) +
       '</defs>' +
       '<path filter="url(#' + p + 'hs)" fill="url(#' + p + 'hl)" d="' + hillTop + ' V90 H-1600 Z"/>' +
       '<path fill="none" stroke="url(#' + p + 'hr)" stroke-width="1.6" stroke-linecap="round" d="' + hillTop + '"/>';
     if (snowy) {
       // snow lying thin along the crest
-      o += '<path fill="#f4f6ff" opacity=".9" d="M40 17.5 C70 11.5 100 9 130 9 C150 9 165 10 178 12 C160 12.5 150 12.6 130 12.8 C100 13 70 14.5 40 17.5 Z"/>';
+      o += '<path fill="#f4faf7" opacity=".9" d="M40 17.5 C70 11.5 100 9 130 9 C150 9 165 10 178 12 C160 12.5 150 12.6 130 12.8 C100 13 70 14.5 40 17.5 Z"/>';
       // the bank: bumpy top, overhang on the right with three icicles
       o += '<path filter="url(#' + p + 'fw)" fill="url(#' + p + 'sw)" d="' +
         'M150 12 C160 2 185 -2 204 3 C218 -8 252 -9 270 0 C286 -6 312 -4 324 5 C336 0 353 2 362 6 L362 30 ' +
@@ -212,7 +212,7 @@
       var g1 = night ? '#5fae8e' : '#c4f08a', g2 = night ? '#1d5c58' : '#3f9d52';
       o += '<defs><clipPath id="' + p + 'hc"><path d="' + hillTop + ' V90 H-1600 Z"/></clipPath>' +
         '<linearGradient id="' + p + 'lf" gradientUnits="userSpaceOnUse" x1="200" y1="-80" x2="330" y2="40"><stop offset="0" stop-color="' + g1 + '"/><stop offset="1" stop-color="' + g2 + '"/></linearGradient>' +
-        '<linearGradient id="' + p + 'tk" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="' + (night ? '#6a5a78' : '#b98a5c') + '"/><stop offset="1" stop-color="' + (night ? '#30294a' : '#6e4a2c') + '"/></linearGradient>' +
+        '<linearGradient id="' + p + 'tk" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="' + (night ? '#6a6250' : '#b98a5c') + '"/><stop offset="1" stop-color="' + (night ? '#2f2b22' : '#6e4a2c') + '"/></linearGradient>' +
         clay(p + 'fg', { blur: 2.6, rim: 2.6, shade: night ? '#06222c' : '#1f6a3c', shadeOp: .55, light: night ? '#bff5dc' : '#f6ffd9', lightOp: night ? .45 : .85,
                          dropBlur: 4, dropY: 4, dropX: 1, drop: night ? '#041019' : '#1d5236', dropOp: night ? .6 : .38 }) +
         '</defs>';

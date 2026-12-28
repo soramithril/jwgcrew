@@ -496,7 +496,7 @@ async function takeBack(id, step, kind) {
 const MAPLIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl';
 // Few colours, each with one meaning. Sites: orange = still needs you, green = done, grey = someone else's job.
 // Trucks are all one dark colour (the label says who and what); yours is bright blue, like "you are here".
-const C = { need: '#ea580c', done: '#1f8a4c', todo: '#9aa6a0', truck: '#1f2f3c', me: '#2563eb' };
+const C = { need: '#ea580c', done: '#17a45c', todo: '#9aa6a0', truck: '#1a3127', me: '#2563eb' };
 const DONE_WORD = { plow: 'Plowed', walk: 'Walks done', salt: 'Salted' };
 const YARD_PT = [44.40399, -79.69155], YARD_M = 250, STALE_MIN = 120, GONE_H = 12;
 const geo = { map: null, el: null, ready: false, fitted: false, loading: null, got: 0, sel: null, undo: null, night: false, lock: null, route: null };
@@ -605,7 +605,7 @@ function geojson(d) {
   const sites = d.sites.map(x => f(x.ll, { id: x.s.id, name: x.s.name,
     plow: !!x.s.steps.plow.at, walk: !!x.s.steps.walk.at, salt: !!x.s.steps.salt.at,
     state: x.left.length ? 'need' : x.mineDone || x.s.done_at ? 'done' : 'todo',
-    color: (SNOW_GROUPS.find(q => q[0] === x.s.group) || [])[2] || '#8a94a6' }));
+    color: x.left.length || !(x.mineDone || x.s.done_at) ? (SNOW_GROUPS.find(q => q[0] === x.s.group) || [])[2] || '#8a94a6' : C.done }));
   // A bubble opens toward the middle of the map, so it doesn't run off the edge or under the buttons.
   const side = x => geo.map && geo.map.project([x.t.lng, x.t.lat]).x > geo.map.getContainer().clientWidth * .5 ? 'left' : 'right';
   const trucks = d.trucks.map(x => f([x.t.lat, x.t.lng], {
@@ -626,7 +626,7 @@ const truckSvg = fill => `<g stroke="#fff" stroke-width="3.5" stroke-linejoin="r
   <path d="M21 24V15q0-8 11-8t11 8v9Z" fill="${fill}"/></g><rect x="25" y="12" width="14" height="7" rx="2.5" fill="#fff" opacity=".9"/>`;
 // Vehicles are small machines seen from above, nose up, turned to their heading, in the colour of their job (the list's step colours):
 // an orange tractor plows, a blue dump truck salts, a purple pickup does walks. You are the blue arrow.
-const OUT = 'stroke="#fff" stroke-width="3" stroke-linejoin="round"', TYRE = '#1b2030', GLASS = '<rect fill="#0b1020" opacity=".6"';
+const OUT = 'stroke="#fff" stroke-width="3" stroke-linejoin="round"', TYRE = '#172720', GLASS = '<rect fill="#091a13" opacity=".6"';
 const VEHICLE = {
   plow: c => `<g ${OUT}><rect x="9" y="33" width="12" height="23" rx="4" fill="${TYRE}"/><rect x="43" y="33" width="12" height="23" rx="4" fill="${TYRE}"/><rect x="15" y="9" width="8" height="14" rx="3" fill="${TYRE}"/><rect x="41" y="9" width="8" height="14" rx="3" fill="${TYRE}"/>
     <rect x="26" y="5" width="12" height="28" rx="4" fill="${c}"/><rect x="20" y="29" width="24" height="25" rx="5" fill="${c}"/></g>${GLASS} x="24" y="33" width="16" height="15" rx="3"/>`,
@@ -638,13 +638,13 @@ const CHECK = '<path d="M7 16.5l6 6 12-13" fill="none" stroke="#fff" stroke-widt
 
 async function buildLayers() {
   const N = geo.night, m = geo.map, bold = ['Noto Sans Bold'], d = geojson(mapData());
-  const halo = N ? '#121924' : '#fff', ring = N ? '#121924' : '#fff';
+  const halo = N ? '#0f1d17' : '#fff', ring = N ? '#0f1d17' : '#fff';
   const pics = { 'jwg-plow': await svgImage(64, 64, VEHICLE.plow('#f59e0b')), 'jwg-salt': await svgImage(64, 64, VEHICLE.salt('#3b82f6')), 'jwg-walk': await svgImage(64, 64, VEHICLE.walk('#8b5cf6')),
-    'jwg-other': await svgImage(64, 64, VEHICLE.walk(N ? '#7d93aa' : '#55657a')), 'jwg-me': await svgImage(64, 64, ME_SVG), 'jwg-check': await svgImage(32, 32, CHECK) };
+    'jwg-other': await svgImage(64, 64, VEHICLE.walk(N ? '#7d9b8e' : '#466357')), 'jwg-me': await svgImage(64, 64, ME_SVG), 'jwg-check': await svgImage(32, 32, CHECK) };
   if (geo.ready || m !== geo.map || m.getSource('sites')) return; // built already, or the map was swapped while the pictures loaded
   for (const k in pics) if (!m.hasImage(k)) m.addImage(k, pics[k], { pixelRatio: 2 });
   // The bubble behind a machine's name: a rounded box that stretches to fit the words.
-  for (const [k, fill, edge] of [['on', N ? '#2b3373' : '#ffffff', N ? '#8f9be6' : '#aeb8dc'], ['me', '#2563eb', '#ffffff']])
+  for (const [k, fill, edge] of [['on', N ? '#255d45' : '#ffffff', N ? '#93d0b5' : '#aaccbd'], ['me', '#2563eb', '#ffffff']])
     if (!m.hasImage('bub-' + k)) m.addImage('bub-' + k, await svgImage(80, 80, `<rect x="3" y="3" width="74" height="74" rx="28" fill="${fill}" stroke="${edge}" stroke-width="4"/>`), { pixelRatio: 2, stretchX: [[36, 44]], stretchY: [[36, 44]], content: [20, 14, 60, 66] });
   m.addSource('sites', { type: 'geojson', data: d.sites });
   m.addSource('trucks', { type: 'geojson', data: d.trucks });
@@ -685,7 +685,7 @@ async function buildLayers() {
     paint: { 'circle-radius': 24, 'circle-color': C.me, 'circle-opacity': .18 } });
   m.addLayer({ id: 'truck', type: 'circle', source: 'trucks', filter: ['==', ['get', 'yard'], true], paint: {
     'circle-radius': ['case', ['==', ['get', 'me'], true], 14, ['==', ['get', 'yard'], true], 15, 11],
-    'circle-color': ['case', ['==', ['get', 'me'], true], C.me, ['==', ['get', 'yard'], true], N ? '#2f6b4a' : '#123d2a', N ? '#5b6f80' : C.truck],
+    'circle-color': ['case', ['==', ['get', 'me'], true], C.me, ['==', ['get', 'yard'], true], N ? '#2f6b4a' : '#123d2a', N ? '#4b685c' : C.truck],
     'circle-opacity': ['case', ['==', ['get', 'stale'], true], .4, 1],
     'circle-stroke-color': N ? '#e8ece9' : '#fff', 'circle-stroke-width': 3 } });
   m.addLayer({ id: 'truck-icon', type: 'symbol', source: 'trucks', filter: ['!=', ['get', 'yard'], true],
@@ -699,7 +699,7 @@ async function buildLayers() {
   // The spots a bubble may take around its machine, first choice first; one that fits nowhere waits until you zoom in.
   const o = 1.9, at = { left: [o, 0], right: [-o, 0], top: [0, o], bottom: [0, -o], 'top-left': [o * .7, o * .7], 'top-right': [-o * .7, o * .7], 'bottom-left': [o * .7, -o * .7], 'bottom-right': [-o * .7, -o * .7] };
   const spots = (a, b) => [a, `top-${a}`, `bottom-${a}`, 'bottom', 'top', b].flatMap(k => [k, at[k]]);
-  const words = ['case', ['==', ['get', 'bub'], 'on'], N ? '#fff' : '#141a44', '#fff'];
+  const words = ['case', ['==', ['get', 'bub'], 'on'], N ? '#fff' : '#113727', '#fff'];
   // Tablets only, and only machines out working: a phone's map is too small, so there a tap on a machine says who and where.
   if (big) m.addLayer({ id: 'truck-label', type: 'symbol', source: 'trucks', filter: ['!=', ['get', 'bub'], ''],
     layout: { 'text-field': ['case', ['==', ['get', 'where'], ''], ['get', 'label'], ['format', ['get', 'label'], {}, '\n', {}, ['get', 'where'], { 'font-scale': .82 }]],
@@ -727,18 +727,18 @@ function streetStyle(s, night) {
   const layers = s.layers.filter(l => !drop.includes(l.id) && !(night && l.paint && l.paint['fill-pattern']));
   if (night) for (const l of layers) {
     const id = l.id, p = l.paint = { ...l.paint }, has = w => id.includes(w);
-    if (l.type === 'background') p['background-color'] = '#1a2230';
+    if (l.type === 'background') p['background-color'] = '#16271f';
     else if (l.type === 'fill') {
-      p['fill-color'] = has('water') ? '#0e2a47' : has('park') || has('grass') || has('pitch') || has('cemetery') ? '#1d3a2c' : has('wood') ? '#1a3427'
-        : has('building') ? '#263247' : has('residential') ? '#1c2534' : has('aeroway') ? '#222c3c' : '#1f2937';
-      if (p['fill-outline-color']) p['fill-outline-color'] = has('building') ? '#2f3d55' : p['fill-color'];
+      p['fill-color'] = has('water') ? '#123a50' : has('park') || has('grass') || has('pitch') || has('cemetery') ? '#1d3a2c' : has('wood') ? '#1a3427'
+        : has('building') ? '#203a2e' : has('residential') ? '#172a22' : has('aeroway') ? '#1c3128' : '#1a2d25';
+      if (p['fill-outline-color']) p['fill-outline-color'] = has('building') ? '#274538' : p['fill-color'];
     } else if (l.type === 'line') {
-      p['line-color'] = has('waterway') ? '#0e2a47' : has('rail') ? '#2e3848' : has('boundary') ? '#46526b' : has('park') ? '#1d3a2c'
-        : has('casing') ? '#141b27' : has('motorway') ? '#8a7440' : has('trunk_primary') ? '#66748c' : has('secondary_tertiary') ? '#525f76'
-        : has('path') ? '#33405a' : '#3d4a60';
+      p['line-color'] = has('waterway') ? '#123a50' : has('rail') ? '#263b32' : has('boundary') ? '#3a574a' : has('park') ? '#1d3a2c'
+        : has('casing') ? '#112019' : has('motorway') ? '#8a7440' : has('trunk_primary') ? '#547265' : has('secondary_tertiary') ? '#446054'
+        : has('path') ? '#2b493c' : '#334e42';
     } else if (l.type === 'symbol' && p['text-color']) {
       p['text-color'] = has('water') ? '#7fb0e6' : has('highway-name') ? '#b9c3d3' : has('poi') ? '#9fb7a8' : '#dfe6f0';
-      p['text-halo-color'] = '#121924'; p['text-halo-width'] = 1.5;
+      p['text-halo-color'] = '#0f1d17'; p['text-halo-width'] = 1.5;
       if (has('poi')) p['icon-opacity'] = .6;
     }
   }
@@ -963,7 +963,7 @@ function mapList(d) {
     const who = uid ? `<u class="ml-who${uid === myId ? ' me' : ''}">${uid === myId ? 'Yours to plow' : 'Plows: ' + esc(secName(uid))}</u>` : '';
     const end = s.done_at ? '<span class="ml-end ok"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>'
       : x.wait ? '<span class="ml-end wait">Not plowed</span>' : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.skip ? '<span class="ml-end skip">Skipped</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
-    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}${lit ? lit.cls : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `${who}${now}${why}<span class="ml-steps">${pills}</span>`}</span>${lit ? lit.icon : end}</button>`;
+    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}${lit ? lit.cls : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#566'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `${who}${now}${why}<span class="ml-steps">${pills}</span>`}</span>${lit ? lit.icon : end}</button>`;
   };
   let body;
   if (by === 'area') body = SNOW_GROUPS.map(([g, name, color]) => {
@@ -1478,7 +1478,7 @@ function paint() {
   root.classList.toggle('night', night);
   root.classList.toggle('summer', seasonNow() === 'summer');
   root.classList.toggle('snowy', !!ui.me && ui.me.status === 'active' && snowSeason() && seasonNow() !== 'summer'); // falling snow in the season (look3d.css), truck tablets too
-  document.querySelector('meta[name="theme-color"]').content = night ? '#0d1130' : '#dfe9f8';
+  document.querySelector('meta[name="theme-color"]').content = night ? '#0b271b' : '#e5f2ec';
   const st = ui.me && ui.me.state, snowOn = ui.view === 'snow' && ui.snow && ui.snow.callout && !ui.snow.callout.closed_at;
   root.dataset.mood = snowOn ? 'snow' : st === 'on' ? 'on' : st === 'break' ? 'break' : ''; // colours the slow light behind the screen
   const phone = ui.me && ui.me.office_phone;
@@ -1724,7 +1724,7 @@ if (OLD_PHONE) {
     if (!on) { if (fl.length) { fl = []; cx.clearRect(0, 0, cv.width, cv.height); } return; }
     if (t - last < 33) return; last = t; // about 30 frames a second is plenty
     if (!fl.length) fl = Array.from({ length: 36 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: 1 + Math.random() * 2.6, v: .5 + Math.random() * 1.2, w: Math.random() * 6 }));
-    cx.clearRect(0, 0, cv.width, cv.height); cx.fillStyle = isNight() ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.95)'; cx.shadowColor = 'rgba(80,120,170,.4)'; cx.shadowBlur = 4;
+    cx.clearRect(0, 0, cv.width, cv.height); cx.fillStyle = isNight() ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.95)'; cx.shadowColor = 'rgba(67,138,107,.4)'; cx.shadowBlur = 4;
     for (const f of fl) { f.y += f.v; f.w += .02; if (f.y > cv.height + 5) { f.y = -5; f.x = Math.random() * cv.width; }
       cx.beginPath(); cx.arc(f.x + Math.sin(f.w) * 12, f.y, f.r, 0, 7); cx.fill(); }
   })(0);

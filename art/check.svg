@@ -9,7 +9,7 @@
 <filter id="d-ms" x="-30%" y="-30%" width="160%" height="170%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3"/><feOffset dx="2" dy="5"/><feColorMatrix values="0 0 0 0 0.02 0 0 0 0 0.25 0 0 0 0 0.18 0 0 0 0.55 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 <filter id="d-bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
 </defs>
-<ellipse cx="102" cy="184" rx="56" ry="7" fill="#060822" opacity=".35" filter="url(#d-bl)"/>
+<ellipse cx="102" cy="184" rx="56" ry="7" fill="#061b12" opacity=".35" filter="url(#d-bl)"/>
 <circle cx="100" cy="98" r="76" fill="url(#d-ring)" filter="url(#d-sh)"/>
 <circle cx="100" cy="98" r="73.500" fill="none" stroke="url(#d-hi)" stroke-width="2.500"/>
 <circle cx="100" cy="98" r="60" fill="url(#d-in)"/>

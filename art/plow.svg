@@ -1,32 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
 <defs>
 <linearGradient id="p-body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe596"/><stop offset=".45" stop-color="#ffb648"/><stop offset="1" stop-color="#d6702a"/></linearGradient>
-<linearGradient id="p-glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d6e4ff"/><stop offset=".5" stop-color="#6d82e6"/><stop offset="1" stop-color="#262d80"/></linearGradient>
-<radialGradient id="p-tyre" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#555c9a"/><stop offset="1" stop-color="#12153a"/></radialGradient>
-<radialGradient id="p-hub" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#8e98e2"/></radialGradient>
-<linearGradient id="p-blade" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#b9c2f7"/><stop offset="1" stop-color="#5461c2"/></linearGradient>
-<linearGradient id="p-snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c3caf6"/></linearGradient>
+<linearGradient id="p-glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dff6ec"/><stop offset=".5" stop-color="#78caa7"/><stop offset="1" stop-color="#216749"/></linearGradient>
+<radialGradient id="p-tyre" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#477d66"/><stop offset="1" stop-color="#102f21"/></radialGradient>
+<radialGradient id="p-hub" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#91ccb3"/></radialGradient>
+<linearGradient id="p-blade" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#c7e9da"/><stop offset="1" stop-color="#60a889"/></linearGradient>
+<linearGradient id="p-snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ceebde"/></linearGradient>
 <path id="p-shape" d="M22 106Q22 98 30 98H92V84Q92 68 108 68H128Q139 68 144 79L151 98H160Q172 98 172 110V128Q172 136 164 136H28Q22 136 22 130Z"/>
 <clipPath id="p-clip"><use href="#p-shape"/></clipPath>
 <filter id="p-sh" x="-25%" y="-25%" width="150%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/><feOffset dx="2" dy="5"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 <filter id="p-bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
 </defs>
 <g transform="translate(-8 -10)">
-<ellipse cx="104" cy="168" rx="88" ry="8" fill="#060822" opacity=".4" filter="url(#p-bl)"/>
+<ellipse cx="104" cy="168" rx="88" ry="8" fill="#061b12" opacity=".4" filter="url(#p-bl)"/>
 <g filter="url(#p-sh)">
-<rect x="164" y="122" width="20" height="8" rx="4" fill="#262b6a"/>
+<rect x="164" y="122" width="20" height="8" rx="4" fill="#21563f"/>
 <use href="#p-shape" fill="url(#p-body)"/>
 <g clip-path="url(#p-clip)">
-<rect x="20" y="127" width="154" height="10" fill="#262b6a"/>
-<circle cx="62" cy="142" r="24" fill="#171a45"/>
-<circle cx="136" cy="142" r="24" fill="#171a45"/>
+<rect x="20" y="127" width="154" height="10" fill="#21563f"/>
+<circle cx="62" cy="142" r="24" fill="#143828"/>
+<circle cx="136" cy="142" r="24" fill="#143828"/>
 <path d="M22 112H92" stroke="#c96a24" stroke-width="1.6" opacity=".5"/>
 <path d="M96 100V127M146 100V127" stroke="#c96a24" stroke-width="1.6" opacity=".55"/>
 </g>
 <path d="M104 78H127Q133 78 136 84L141 98H100Q98 98 98 96V84Q98 78 104 78Z" fill="url(#p-glass)"/>
 <path d="M106 81H116L109 96H101Z" fill="#ffffff" opacity=".35"/>
 <rect x="116" y="106" width="11" height="4.5" rx="2.2" fill="#b65c20"/>
-<rect x="104" y="64" width="18" height="5" rx="2.5" fill="#262b6a"/>
+<rect x="104" y="64" width="18" height="5" rx="2.5" fill="#21563f"/>
 <circle cx="113" cy="60" r="10" fill="#ff9a3c" opacity=".55" filter="url(#p-bl)"/>
 <rect x="106" y="56" width="14" height="10" rx="4.5" fill="#ff9a3c"/>
 <rect x="108" y="58" width="6" height="3" rx="1.5" fill="#fff3c4"/>
@@ -34,10 +34,10 @@
 <ellipse cx="168" cy="111" rx="3.5" ry="6" fill="#fff6c8"/>
 <circle cx="62" cy="146" r="19" fill="url(#p-tyre)"/>
 <circle cx="62" cy="146" r="9.5" fill="url(#p-hub)"/>
-<circle cx="62" cy="146" r="3.2" fill="#262b6a"/>
+<circle cx="62" cy="146" r="3.2" fill="#21563f"/>
 <circle cx="136" cy="146" r="19" fill="url(#p-tyre)"/>
 <circle cx="136" cy="146" r="9.5" fill="url(#p-hub)"/>
-<circle cx="136" cy="146" r="3.2" fill="#262b6a"/>
+<circle cx="136" cy="146" r="3.2" fill="#21563f"/>
 <path d="M178 92Q164 126 184 162H196Q176 126 190 92Z" fill="url(#p-blade)"/>
 <path d="M188 164C186 150 192 140 200 142C206 143 207 151 204 156C207 160 205 164 201 164Z" fill="url(#p-snow)"/>
 </g>

@@ -56,9 +56,9 @@ html.night body::before{background:
 body::before{content:"";position:fixed;left:0;right:0;top:0;height:100vh;height:100lvh;z-index:-1;pointer-events:none}
 html{background:#e5f2ec;overscroll-behavior-y:none}html.night{background:#0f2b1f}
 .s.full{overscroll-behavior-y:none}
-/* Behind the iPhone's clock and island: a solid cap with a soft edge, so what scrolls up fades out instead of being chopped off. */
-body::after{content:"";position:fixed;left:0;right:0;top:0;z-index:20;pointer-events:none;height:calc(env(safe-area-inset-top)*1.3);background:linear-gradient(#0f4a33 0,#0f4a33 74%,rgba(15,74,51,0))}
-html.night body::after{background:linear-gradient(#0b271b 0,#0b271b 74%,rgba(11,39,27,0))}
+/* Behind the iPhone's clock and island: colour that melts into the page, so what scrolls up fades out. The clock up there is always white, so it needs some green behind it by day too. */
+body::after{content:"";position:fixed;left:0;right:0;top:0;z-index:20;pointer-events:none;height:calc(env(safe-area-inset-top)*1.55);background:linear-gradient(rgba(38,122,86,1) 0%,rgba(38,122,86,0.98) 40%,rgba(38,122,86,0.85) 53%,rgba(38,122,86,0.55) 65%,rgba(38,122,86,0.25) 77%,rgba(38,122,86,0.07) 89%,rgba(38,122,86,0) 100%)}
+html.night body::after{background:linear-gradient(rgba(11,39,27,1) 0%,rgba(11,39,27,0.98) 40%,rgba(11,39,27,0.85) 53%,rgba(11,39,27,0.55) 65%,rgba(11,39,27,0.25) 77%,rgba(11,39,27,0.07) 89%,rgba(11,39,27,0) 100%)}
 .aur{opacity:.4}
 html.night .aur{opacity:.14}
 html.night[data-mood]:not([data-mood=""]) .aur{opacity:.22}

@@ -546,7 +546,7 @@ html.night .mc-btns .mc-done:active:not(:disabled){box-shadow:inset 0 3px 7px rg
 .s.full:not(.split) .mp-btns{top:calc(env(safe-area-inset-top) + 10px)}
 .s.full:not(.split) .mp-state{top:calc(env(safe-area-inset-top) + 68px)}
 .s.full:not(.split) .map-top{right:auto}
-.s.full:not(.split) .mc{position:sticky;top:calc(env(safe-area-inset-top) + 6px);flex:none}
+.s.full:not(.split) .mc{position:sticky;top:calc(env(safe-area-inset-top) + 14px);flex:none}
 .s.full:not(.split)>.seg{flex:none;margin-top:4px}.s.full:not(.split)>.mapwrap+.seg{margin-top:42px}
 .s.full:not(.split) .mc{align-self:stretch}
 .s.full:not(.split)>.mc-undo{position:fixed;z-index:4;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 126px)}

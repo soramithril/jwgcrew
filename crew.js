@@ -288,21 +288,19 @@ const POP = {
   undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M8 5 4 9l4 4M4 9h9a6 6 0 0 1 0 12h-3"/></svg>',
 };
 const layer = (id, cls) => { let el = document.getElementById(id); if (!el) { el = document.createElement('div'); el.id = id; el.className = cls; el.setAttribute('role', 'status'); document.body.appendChild(el); } return el; };
-function toast({ title, text = '', step = '', icon = 'check', big = false, ms = 7000 }) {
+function toast({ title, text = '', step = '', icon = 'check', ms = 7000 }) {
   if (ui.view !== 'snow') return;
   const host = layer('toasts', 'toasts'), el = document.createElement('div');
-  el.className = `toast${step ? ' st-' + step : ''} i-${icon}${big ? ' big' : ''}`;
+  el.className = `toast${step ? ' st-' + step : ''} i-${icon}`;
   el.innerHTML = `<span class="t-ic">${POP[icon]}</span><span class="t-tx"><b>${esc(title)}</b>${text ? `<span>${esc(text)}</span>` : ''}</span>`;
   while (host.children.length > 2) host.firstElementChild.remove();
   host.appendChild(el);
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms);
 }
-// A short two-note sound and a buzz with a pop-up. Off with the Sound button on the map. The phone only lets sound play after a first tap.
+// A short two-note sound and a buzz with a pop-up. The device's own volume turns it down. The phone only lets sound play after a first tap.
 let actx = null;
-const soundOn = () => localStorage.getItem('jwgcrew.sound') !== '0';
 const TUNES = { news: [784, 1047], low: [523, 392], tick: [659, 784, 1047], all: [523, 659, 784, 1047, 1319] };
 function ding(tune = 'news') {
-  if (!soundOn()) return;
   if (navigator.vibrate) navigator.vibrate(tune === 'low' ? [120, 80, 120] : tune === 'all' ? [60, 60, 60, 60, 160] : 80);
   if (!actx || actx.state !== 'running') return;
   const t = actx.currentTime, gap = tune === 'tick' || tune === 'all' ? .1 : .16;
@@ -314,44 +312,41 @@ function ding(tune = 'news') {
   });
 }
 
-// A site that just changed lights up in the list for 12 seconds and keeps its place until the light goes out: the machine clears
-// the snow off the row and it says who did it. Your own tick lights up too, right after the big moment.
-// A redraw can come at any time, so the row's animation starts from how long ago it was lit (--t).
+// The snow card: what everyone else sees when someone does a site. It sits at the bottom of the map, above the Undo bar, for a few
+// seconds; the machine that did it clears the snow off it. On a phone it sits at the top of the screen.
+function card({ kind, k, title, text, bar, ms = 7000 }) {
+  if (ui.view !== 'snow') return;
+  const host = layer('cards', 'cards'), el = document.createElement('div'), snow = !['cant', 'undo'].includes(kind);
+  const car = turn => `<svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(${turn} 32 32)">${VEHICLE[k](STEP_COLOR[k])}</g></svg>`;
+  el.className = `nc l-${kind}`;
+  el.innerHTML = `<span class="nc-bd">${car(0)}<i>${POP[kind === 'cant' ? 'warn' : kind === 'undo' ? 'undo' : 'check']}</i></span><span class="nc-tx"><b>${esc(title)}</b><span>${esc(text)}</span>${
+    bar ? `<span class="nc-bar"><i style="--a:${((bar[0] - 1) / bar[1]).toFixed(3)};--b:${(bar[0] / bar[1]).toFixed(3)}"></i></span>` : ''}</span>${snow ? `<span class="nc-sn"></span><span class="nc-go">${car(90)}</span>` : ''}`;
+  const most = split() ? 2 : 1; // a phone has room for one
+  while (host.children.length >= most) host.firstElementChild.remove();
+  host.appendChild(el); placeCards();
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms);
+}
+function placeCards() {
+  const host = document.getElementById('cards'); if (!host || !host.children.length) return;
+  const wrap = split() && document.querySelector('.mapwrap'), b = wrap && wrap.getBoundingClientRect(), undo = wrap && wrap.querySelector('.mc-undo');
+  host.classList.toggle('top', !wrap);
+  host.style.cssText = wrap ? `left:${b.left + 10}px;width:${b.width - 20}px;bottom:${innerHeight - b.bottom + 14 + (undo ? undo.offsetHeight + 12 : 0)}px` : '';
+}
+
+// A site that just changed is coloured in the list for 12 seconds, says who did it, and keeps its place until then. Nothing else
+// moves there: the snow card (or, for your own tick, the big moment) is the one thing that catches the eye.
 const LIT_MS = 12000, ranks = {};
-let listTouched = 0, listBack = null; // where the list was before it moved by itself
-for (const ev of ['pointerdown', 'wheel']) document.addEventListener(ev, e => { if (e.target.closest && e.target.closest('#mc-list')) listTouched = Date.now(); }, { capture: true, passive: true });
 const litOf = id => { const l = ui.lit && ui.lit[id]; return l && Date.now() < l.at + LIT_MS ? l : null; };
 function light(id, l, wait = 0) {
   (ui.lit = ui.lit || {})[id] = { ...l, at: Date.now() + wait, rank: ranks[id] };
-  setTimeout(() => {
-    if (ui.view !== 'snow' || litOf(id)) return;
-    render();
-    if (!listBack || Object.keys(ui.lit).some(litOf)) return;
-    const list = document.getElementById('mc-list'), b = listBack; listBack = null;
-    if (list && listTouched < b.at) list.scrollTo({ top: b.top, behavior: CALM.matches ? 'auto' : 'smooth' });
-  }, wait + LIT_MS + 50);
+  setTimeout(() => { if (ui.view === 'snow' && !litOf(id)) render(); }, wait + LIT_MS + 50);
 }
 function litRow(id) {
   const l = litOf(id); if (!l) return null;
-  const car = l.step && VEHICLE[l.step];
-  return { cls: ` lit l-${l.kind}`, style: ` style="--t:${l.at - Date.now()}ms"`, text: `<b class="lit-tx">${esc(l.text)}</b>`, icon: `<span class="lit-ic">${POP[l.kind === 'cant' ? 'warn' : l.kind === 'undo' ? 'undo' : 'check']}</span>`,
-    over: car ? `<span class="lit-sn"></span><span class="lit-go"><svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(90 32 32)">${car(STEP_COLOR[l.step])}</g></svg></span>` : '' };
+  return { cls: ` lit l-${l.kind}`, text: `<b class="lit-tx">${esc(l.text)}</b>`, icon: `<span class="lit-ic">${POP[l.kind === 'cant' ? 'warn' : l.kind === 'undo' ? 'undo' : 'check']}</span>` };
 }
-// Bring a lit row into view, unless the person is using the list right now. Says whether the row can be seen.
-function showLit(id) {
-  const row = document.querySelector(`#app .lit[data-lit="${CSS.escape(id)}"]`); if (!row || !row.offsetParent) return false;
-  const list = row.closest('#mc-list'), a = row.getBoundingClientRect();
-  if (!list) return a.top >= 0 && a.bottom <= innerHeight;
-  const b = list.getBoundingClientRect();
-  if (a.top >= b.top && a.bottom <= b.bottom) return true;
-  if (Date.now() - listTouched < 8000) return false;
-  listBack = listBack || { top: list.scrollTop, at: Date.now() };
-  list.scrollTo({ top: list.scrollTop + a.top - b.top - (b.height - a.height) / 2, behavior: CALM.matches ? 'auto' : 'smooth' });
-  return true;
-}
-
 // When a refresh shows something someone else just did, that site lights up in everyone's list: "Fat Burger / Plowed by Tractor 2 Kevin".
-// Where the row can't be seen (a phone showing only the map), it is a small pop-up instead.
+// The snow card comes with it, for anyone looking at the map or with that row out of sight.
 // The first tick of a new run counts too: then everything before it was blank.
 function tickNews(old, got) {
   if (!old || !old.sites || !got.sites || !got.callout || got.callout.closed_at) return;
@@ -360,18 +355,20 @@ function tickNews(old, got) {
     const o = same ? old.sites.find(q => q.id === s.id) : { steps: { plow: {}, walk: {}, salt: {} } }; if (!o) continue;
     for (const [k] of STEPS) {
       const st = s.steps[k], was = o.steps[k], by = st.mark && st.mark.by;
-      if (st.at && !was.at && !(st.mark && st.mark.mine)) news.push({ id: s.id, ...(s.done_at && !o.done_at
-        ? { kind: 'done', line: `All done · ${DONE_WORD[k]}${by ? ' by ' + by : ''}`, title: `${s.name} is all done`, text: `${DONE_WORD[k]}${by ? ' by ' + by : ''} · ${got.sites.filter(x => x.done_at).length} of ${got.sites.length} sites finished`, step: k, big: true }
-        : { title: s.name, text: `${DONE_WORD[k]}${by ? ' by ' + by : ''}`, step: k }) });
-      if (!st.at && was.at && !(was.mark && was.mark.wait)) news.push({ id: s.id, kind: 'undo', title: s.name, text: `Not ${DONE_WORD[k].toLowerCase()} after all. Someone took it back.`, icon: 'undo' });
-      if (!st.at && st.skip && !was.skip && !st.skip.mine) news.push({ id: s.id, kind: 'cant', line: `${CANT[k][0].toUpperCase() + CANT[k].slice(1)}: ${st.skip.reason} · ${st.skip.by}`, title: `${s.name}: ${CANT[k]}`, text: `${st.skip.reason} · ${st.skip.by}`, icon: 'warn', ms: 10000 });
-      if (st.again && st.again.n > (was.again ? was.again.n : 0) && was.at) news.push({ id: s.id, title: s.name, text: `${DONE_WORD[k]} again by ${st.again.list[st.again.list.length - 1].by}`, step: k });
+      const word = DONE_WORD[k], who = by ? ' by ' + by : '', add = n => news.push({ id: s.id, k, ...n });
+      const need = got.sites.filter(x => x.steps[k].need), all = got.sites.filter(x => x.done_at).length;
+      if (st.at && !was.at && !(st.mark && st.mark.mine)) add(s.done_at && !o.done_at
+        ? { kind: 'done', line: `All done · ${word}${who}`, title: `${s.name} is all done!`, text: `${word}${who} · ${all} of ${got.sites.length} done`, bar: [all, got.sites.length] }
+        : { kind: k, title: s.name, text: word + who, bar: [need.filter(x => x.steps[k].at).length, need.length] });
+      if (!st.at && was.at && !(was.mark && was.mark.wait)) add({ kind: 'undo', title: s.name, text: `Not ${word.toLowerCase()} after all. Someone took it back.` });
+      if (!st.at && st.skip && !was.skip && !st.skip.mine) { const no = CANT[k][0].toUpperCase() + CANT[k].slice(1); add({ kind: 'cant', line: `${no}: ${st.skip.reason} · ${st.skip.by}`, title: s.name, text: `${no}: ${st.skip.reason.toLowerCase()} · ${st.skip.by}`, ms: 10000 }); }
+      if (st.again && st.again.n > (was.again ? was.again.n : 0) && was.at) { const last = st.again.list[st.again.list.length - 1].by; add({ kind: k, title: s.name, text: `${word} again by ${last}` }); }
     }
   }
   if (!news.length) return;
   ding();
-  news.forEach((n, i) => light(n.id, { kind: n.kind || n.step, step: n.step, text: n.line || n.text }, 300 + i * 350));
-  setTimeout(() => news.filter(n => !showLit(n.id)).slice(-3).forEach((n, i) => setTimeout(() => toast(n), i * 350)), 150); // after the redraw
+  news.forEach(n => light(n.id, { kind: n.kind, text: n.line || n.text }));
+  setTimeout(() => news.slice(-2).forEach((n, i) => setTimeout(() => card(n), i * 350)), 150); // after the redraw
 }
 
 // Your own tick, on your screen only: your machine drives across the whole screen and clears it, the check lands, and the bar
@@ -400,8 +397,8 @@ function cheer(id, step) {
     <div class="ch-bar"><i style="--a:${((n - 1) / pool.length).toFixed(3)};--b:${(n / pool.length).toFixed(3)}"></i></div>
     <div class="ch-line"><span>${n} of ${pool.length} ${CHEER[step][1]}</span><b>${line}</b></div>
     <b class="ch-snow"></b><span class="ch-car"><svg viewBox="0 0 64 64" aria-hidden="true"><g transform="rotate(90 32 32)">${VEHICLE[step](color)}</g></svg></span></div>`;
-  const ms = all ? 4400 : 3000, born = Date.now(), lit = { kind: site.done_at ? 'done' : step, step, text: `${site.done_at ? 'All done · ' : ''}${DONE_WORD[step]} by you` };
-  const end = () => { clearTimeout(cheerTimer); el.innerHTML = ''; if (ui.view !== 'snow') return; light(id, lit, 150); render(); showLit(id); };
+  const ms = all ? 4400 : 3000, born = Date.now(), lit = { kind: site.done_at ? 'done' : step, text: `${site.done_at ? 'All done · ' : ''}${DONE_WORD[step]} by you` };
+  const end = () => { clearTimeout(cheerTimer); el.innerHTML = ''; if (ui.view !== 'snow') return; light(id, lit); render(); };
   light(id, lit, ms); // keeps the row in its place under the big moment
   el.onclick = () => { if (Date.now() - born > 700) end(); };
   cheerTimer = setTimeout(end, ms);
@@ -597,15 +594,23 @@ function cardSite(d) {
 }
 
 const JOB = { plow: 'Plow', walk: 'Walks', salt: 'Salt' };
+// Where a machine is, in words, from its GPS.
+function whereIs(d, x) {
+  if (x.stale || x.yard) return '';
+  const at = x.t.driving && x.t.speed >= 15 ? null : d.sites.map(q => ({ q, m: metres([x.t.lat, x.t.lng], q.ll) })).filter(q => q.m <= HERE_M).sort((a, b) => a.m - b.m)[0];
+  return at ? `at ${at.q.s.name}` : x.t.driving ? 'driving' : '';
+}
 function geojson(d) {
   const f = (ll, p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll[1], ll[0]] }, properties: p });
   const sites = d.sites.map(x => f(x.ll, { id: x.s.id, name: x.s.name,
     plow: !!x.s.steps.plow.at, walk: !!x.s.steps.walk.at, salt: !!x.s.steps.salt.at,
     state: x.left.length ? 'need' : x.mineDone || x.s.done_at ? 'done' : 'todo',
     color: (SNOW_GROUPS.find(q => q[0] === x.s.group) || [])[2] || '#8a94a6' }));
+  // A bubble opens toward the middle of the map, so it doesn't run off the edge or under the buttons.
+  const side = x => geo.map && geo.map.project([x.t.lng, x.t.lat]).x > geo.map.getContainer().clientWidth * .5 ? 'left' : 'right';
   const trucks = d.trucks.map(x => f([x.t.lat, x.t.lng], {
     id: x.t.id, me: x.me, does: x.t.does || '', stale: x.stale, driving: !!x.t.driving && !x.stale, bearing: x.t.bearing || 0,
-    label: x.me ? 'You' : `${x.t.name}${x.stale ? ` · ${seenAt(x.t.at)}` : ''}` }));
+    label: x.me ? 'You' : x.t.name, where: whereIs(d, x), side: side(x), bub: x.me ? 'me' : x.yard || x.stale ? '' : 'on', sort: x.me ? 0 : 1 }));
   return { sites: { type: 'FeatureCollection', features: sites }, trucks: { type: 'FeatureCollection', features: trucks } };
 }
 
@@ -638,6 +643,9 @@ async function buildLayers() {
     'jwg-other': await svgImage(64, 64, VEHICLE.walk(N ? '#7d93aa' : '#55657a')), 'jwg-me': await svgImage(64, 64, ME_SVG), 'jwg-check': await svgImage(32, 32, CHECK) };
   if (geo.ready || m !== geo.map || m.getSource('sites')) return; // built already, or the map was swapped while the pictures loaded
   for (const k in pics) if (!m.hasImage(k)) m.addImage(k, pics[k], { pixelRatio: 2 });
+  // The bubble behind a machine's name: a rounded box that stretches to fit the words.
+  for (const [k, fill, edge] of [['on', N ? '#2b3373' : '#ffffff', N ? '#8f9be6' : '#aeb8dc'], ['me', '#2563eb', '#ffffff']])
+    if (!m.hasImage('bub-' + k)) m.addImage('bub-' + k, await svgImage(80, 80, `<rect x="3" y="3" width="74" height="74" rx="28" fill="${fill}" stroke="${edge}" stroke-width="4"/>`), { pixelRatio: 2, stretchX: [[36, 44]], stretchY: [[36, 44]], content: [20, 14, 60, 66] });
   m.addSource('sites', { type: 'geojson', data: d.sites });
   m.addSource('trucks', { type: 'geojson', data: d.trucks });
   // The Directions line: under every pin, bright and thick, with a dark edge so it reads on any street colour.
@@ -688,11 +696,17 @@ async function buildLayers() {
   m.addLayer({ id: 'yard-count', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'yard'], true],
     layout: { 'text-field': ['get', 'count'], 'text-font': bold, 'text-size': big ? 18 : 15, 'text-allow-overlap': true },
     paint: { 'text-color': '#fff' } });
-  m.addLayer({ id: 'truck-label', type: 'symbol', source: 'trucks',
-    layout: { 'text-field': ['get', 'label'], 'text-font': bold, 'text-size': ['case', ['==', ['get', 'me'], true], big ? 24 : 17, big ? 20 : 15],
-      'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 1.5, 'text-optional': true },
-    paint: { 'text-color': ['case', ['==', ['get', 'me'], true], N ? '#8ab4ff' : C.me, N ? '#e8ece9' : '#111'], 'text-halo-color': halo, 'text-halo-width': 2.5,
-      'text-opacity': ['case', ['==', ['get', 'stale'], true], .6, 1] } });
+  // The spots a bubble may take around its machine, first choice first; one that fits nowhere waits until you zoom in.
+  const o = 1.9, at = { left: [o, 0], right: [-o, 0], top: [0, o], bottom: [0, -o], 'top-left': [o * .7, o * .7], 'top-right': [-o * .7, o * .7], 'bottom-left': [o * .7, -o * .7], 'bottom-right': [-o * .7, -o * .7] };
+  const spots = (a, b) => [a, `top-${a}`, `bottom-${a}`, 'bottom', 'top', b].flatMap(k => [k, at[k]]);
+  const words = ['case', ['==', ['get', 'bub'], 'on'], N ? '#fff' : '#141a44', '#fff'];
+  // Tablets only, and only machines out working: a phone's map is too small, so there a tap on a machine says who and where.
+  if (big) m.addLayer({ id: 'truck-label', type: 'symbol', source: 'trucks', filter: ['!=', ['get', 'bub'], ''],
+    layout: { 'text-field': ['case', ['==', ['get', 'where'], ''], ['get', 'label'], ['format', ['get', 'label'], {}, '\n', {}, ['get', 'where'], { 'font-scale': .82 }]],
+      'text-font': bold, 'text-size': 18, 'text-max-width': 14, 'text-line-height': 1.15,
+      'text-variable-anchor-offset': ['match', ['get', 'side'], 'left', ['literal', spots('right', 'left')], ['literal', spots('left', 'right')]], 'text-justify': 'auto',
+      'icon-image': ['concat', 'bub-', ['get', 'bub']], 'icon-text-fit': 'both', 'symbol-sort-key': ['get', 'sort'] },
+    paint: { 'text-color': words } });
   // Fat-finger taps: anything within 24 px counts.
   m.on('click', e => {
     const p = e.point, hit = m.queryRenderedFeatures([[p.x - 24, p.y - 24], [p.x + 24, p.y + 24]], { layers: ['truck', 'truck-icon', 'site'] });
@@ -702,6 +716,7 @@ async function buildLayers() {
     geo.sel = !best ? null : best.layer.id === 'site' ? { site: best.properties.id } : best.properties.id === 'yard' ? { yard: true } : { truck: best.properties.id };
     render();
   });
+  m.on('moveend', redrawMap); // the sides change with the view
   geo.ready = true;
 }
 
@@ -750,6 +765,7 @@ function placeMap() {
   } else { slot.appendChild(geo.el); geo.map.resize(); drawMap(); }
 }
 
+const redrawMap = () => { if (geo.ready && ui.view === 'snow' && ui.snowMap) drawMap(); };
 function drawMap() {
   if (!geo.ready) return;
   const d = mapData(), g = geojson(d), card = cardSite(d);
@@ -793,7 +809,7 @@ function fitMap(d, first) {
   if (!pts.length) pts.push(YARD_PT);
   const lats = pts.map(p => p[0]), lngs = pts.map(p => p[1]);
   geo.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
-    { padding: { top: 70, bottom: 40, left: 40, right: 40 }, maxZoom: 15, duration: first ? (CALM.matches ? 0 : 1200) : 600 }); // the first look glides in from the whole town
+    { padding: split() ? { top: 70, bottom: 60, left: 50, right: 150 } : { top: 130, bottom: 60, left: 50, right: 50 }, maxZoom: 15, duration: first ? (CALM.matches ? 0 : 1200) : 600 }); // the first look glides in from the whole town
 }
 
 const fShort = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
@@ -835,11 +851,12 @@ function mapCard(d) {
   if (sel.truck || sel.yard) {
     const t = sel.truck && d.L.trucks.find(x => x.id === sel.truck);
     if (sel.truck && !t) { geo.sel = null; return mapCard(d); }
+    const at = t ? whereIs(d, d.trucks.find(x => x.t.id === t.id) || { t, stale: true }) : '';
     const yard = sel.yard ? d.trucks.filter(x => x.yard && !x.me).map(x => x.t.name) : null;
     return `<div class="mc">${err}<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>${yard
       ? `<div class="mc-kick">At the yard</div><div class="mc-name">${yard.length} truck${yard.length === 1 ? '' : 's'} parked</div><p class="mc-line">${esc(yard.join(', '))}</p>`
       : `<div class="mc-kick">${JOB[t.does] ? JOB[t.does] + ' truck' : 'Truck'}</div><div class="mc-name">${esc(t.name)}</div>
-        <p class="mc-line">${t.driving ? `Driving, ${Math.round(t.speed || 0)} km/h` : 'Parked'} · GPS ${mins(t.at) < 2 ? 'just now' : seenAt(t.at)}</p>`}</div>`;
+        <p class="mc-line">${t.driving ? `Driving, ${Math.round(t.speed || 0)} km/h` : 'Stopped'}${at.startsWith('at ') ? ' ' + esc(at) : ''} · GPS ${mins(t.at) < 2 ? 'just now' : seenAt(t.at)}</p>`}</div>`;
   }
   // Why can't you do it: one tap on a reason.
   if (geo.skip) {
@@ -891,16 +908,18 @@ function mapCard(d) {
     const edit = ui.sections && ui.sections.can_edit;
     const note = s.note || edit ? `<div class="mc-usual mc-sn"><span>${s.note ? `Note: <b>${esc(s.note)}</b>` : 'No note for this site'}</span>${edit ? `<button data-act="note-edit" data-id="${esc(s.id)}">${s.note ? 'Change' : 'Add a note'}</button>` : ''}</div>` : '';
     const doneBtns = can.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
-    return `<div class="mc${fresh ? ' pop' : ''}">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
+    // On a phone the card is the name and the button; everything else is behind More, so the map gets the room.
+    const slim = !split() && doneBtns && geo.more !== s.id, moreBtn = !split() && doneBtns ? `<button class="btn ghost mc-more" data-act="map-more" data-id="${esc(s.id)}" aria-expanded="${!slim}">${slim ? 'More' : 'Less'}</button>` : '';
+    return `<div class="mc${fresh ? ' pop' : ''}${slim ? ' slim' : ''}">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
       <div class="mc-kick">${here ? "You're here" : c.next ? 'Next for you' : c.wait ? 'Not plowed yet' : c.left.length ? 'Needs you' : c.skip ? 'Skipped' : s.done_at ? 'Done' : 'Site'}${here ? '' : rt ? ` · ${routeText(rt)} by road${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
       <div class="mc-name">${esc(s.name)}</div>
-      <div class="mc-steps">${status}</div>${note}${usualLine(s)}
+      ${slim ? (s.note ? `<div class="mc-usual"><span>Note: <b>${esc(s.note)}</b></span></div>` : '') : `<div class="mc-steps">${status}</div>${note}${usualLine(s)}`}
       ${d.open ? '' : `<p class="mc-note">${start.length ? 'No run is on. Your tick starts tonight\'s run for everyone.' : d.S.callout ? 'The last run is over.' : 'No run is on.'}</p>`}
-      ${doneBtns ? `<div class="mc-btns">${doneBtns}</div>` : ''}
-      <div class="mc-small">${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
+      ${doneBtns ? `<div class="mc-btns">${doneBtns}${moreBtn}</div>` : ''}
+      ${slim ? '' : `<div class="mc-small">${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
         cant ? `<button class="mc-dir" data-act="skip-ask" data-id="${esc(s.id)}" data-step="${cant}">Can't do it</button>` : ''}${
         skipped ? `<button class="mc-dir" data-act="skip-undo" data-id="${esc(s.id)}" data-step="${skipped}">Undo "can't do it"</button>` : ''}${
-        ticked.map(k => `<button class="mc-dir" data-act="un-ask" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>Undo ${DONE_WORD[k].toLowerCase()}${s.steps[k].again ? ' again' : ''}</button>`).join('')}<button class="mc-dir" data-act="map-route">Directions</button></div></div>`;
+        ticked.map(k => `<button class="mc-dir" data-act="un-ask" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>Undo ${DONE_WORD[k].toLowerCase()}${s.steps[k].again ? ' again' : ''}</button>`).join('')}<button class="mc-dir" data-act="map-route">Directions</button>${split() ? '' : '<button class="mc-dir" data-act="map-all">Show all sites</button>'}</div>`}</div>`;
   }
   geo.cardShown = null;
   if (!d.open) return ''; // no run on: nothing to say, the map and the list are the screen
@@ -944,7 +963,7 @@ function mapList(d) {
     const who = uid ? `<u class="ml-who${uid === myId ? ' me' : ''}">${uid === myId ? 'Yours to plow' : 'Plows: ' + esc(secName(uid))}</u>` : '';
     const end = s.done_at ? '<span class="ml-end ok"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>'
       : x.wait ? '<span class="ml-end wait">Not plowed</span>' : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.skip ? '<span class="ml-end skip">Skipped</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
-    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}${lit ? lit.cls : ''}"${lit ? lit.style : ''} data-act="map-pick" data-id="${esc(s.id)}"${lit ? ` data-lit="${esc(s.id)}"` : ''}><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `${who}${now}${why}<span class="ml-steps">${pills}</span>`}</span>${lit ? lit.icon + lit.over : end}</button>`;
+    return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : ''}${lit ? lit.cls : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#667'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `${who}${now}${why}<span class="ml-steps">${pills}</span>`}</span>${lit ? lit.icon : end}</button>`;
   };
   let body;
   if (by === 'area') body = SNOW_GROUPS.map(([g, name, color]) => {
@@ -983,7 +1002,7 @@ function mapView() {
       <div id="map-slot" class="map-slot"></div>
       <div class="mp-state">${live}${queue().length ? `<span class="mp-wait">${queue().length} tick${queue().length === 1 ? '' : 's'} waiting for signal</span>` : ''}</div>
       ${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)}: ${geo.undo.kind === 'skip' ? CANT[geo.undo.step] : DONE_WORD[geo.undo.step].toLowerCase() + (geo.undo.kind === 'again' ? ' again' : '')}</span><button data-act="map-undo">Undo</button></div>` : ''}
-      <div class="mp-btns">${d.me ? '<button data-act="map-me">My truck</button>' : ''}<button data-act="map-all">Show all</button><button data-act="sound" aria-pressed="${soundOn()}">Sound ${soundOn() ? 'on' : 'off'}</button></div>
+      <div class="mp-btns">${d.me ? '<button data-act="map-me">My truck</button>' : ''}${split() ? '<button data-act="map-all">Show all</button>' : ''}</div>
     </div>
     ${mapCard(d)}${mapList(d)}`;
 }
@@ -1391,7 +1410,7 @@ const SCREENS = {
             v.counts || v.open ? '' : ' <span class="muted">(too short to count)</span>'}</div>`;
         }).join('')}${STEPS.filter(([k]) => s.steps[k].mark).map(([k, label]) => `<div><b>${label}</b> · ticked by ${esc(s.steps[k].mark.by)} at ${time(s.steps[k].mark.at)}</div>`).join('')}${
           !s.visits && !STEPS.some(([k]) => s.steps[k].mark) ? '<div class="muted">No truck has stopped here yet.</div>' : ''}</div>`;
-        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}${lit ? lit.cls : ''}"${lit ? `${lit.style} data-lit="${esc(s.id)}"` : ''}>${lit ? lit.over : ''}<button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color};--gc:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${lit ? lit.text : note}</button><div class="sn-steps">${cells}</div>${detail}</div>`;
+        return `<div class="sn-site ${s.done_at ? 'ok' : ''} ${s.now ? 'now' : ''}${lit ? lit.cls : ''}"><button class="sn-head" data-act="snow-open" data-id="${esc(s.id)}"><span class="sn-code" style="background:${color};--gc:${color}">${esc(s.code)}</span><span class="sn-name">${esc(s.name)}</span>${lit ? lit.text : note}</button><div class="sn-steps">${cells}</div>${detail}</div>`;
       }).join('');
       return rows ? `<div class="sn-group"><div class="sn-gh"><span class="sn-dot" style="background:${color}"></span>${esc(name)}<span class="muted">${idle ? gs.length : `${gs.filter(s => s.done_at).length} of ${gs.length}`}</span></div>${rows}</div>` : '';
     }).join('');
@@ -1474,8 +1493,9 @@ function paint() {
   app.classList.toggle('enter', enter);
   const ml = document.getElementById('mc-list'), mlTop = ml ? ml.scrollTop : 0;
   app.innerHTML = top + SCREENS[ui.view]();
-  if (ui.view !== 'snow') for (const id of ['toasts', 'cheer']) { const l = document.getElementById(id); if (l) l.innerHTML = ''; }
+  if (ui.view !== 'snow') for (const id of ['toasts', 'cards', 'cheer']) { const l = document.getElementById(id); if (l) l.innerHTML = ''; }
   if (mlTop) { const l = document.getElementById('mc-list'); if (l) l.scrollTop = mlTop; }
+  placeCards();
   if (enter) {
     const p = app.querySelector('.tabs .pill'); if (p) pillAt = p.style.getPropertyValue('--i');
     if (!CALM.matches) app.querySelectorAll('[data-count]').forEach(countUp);
@@ -1564,7 +1584,7 @@ const ACTS = {
     const { id, step } = el.dataset, x = ui.snow.sites.find(y => y.id === id);
     if (await snowAct(id, step, 'again')) { geo.undo = { id, step, kind: 'again', name: x.name, at: Date.now(), until: Date.now() + 20000 }; toast({ title: x.name, text: `${DONE_WORD[step]} again`, step }); ding('tick'); render(); setTimeout(render, 2600); }
   },
-  sound: () => { localStorage.setItem('jwgcrew.sound', soundOn() ? '0' : '1'); render(); ding(); },
+
   'note-edit': el => { const x = ui.snow.sites.find(y => y.id === el.dataset.id); ui.noteFor = x.id; ui.noteText = x.note || ''; ui.err = ''; ui.view = 'sitenote'; render(); },
   'note-back': () => { ui.err = ''; ui.view = 'snow'; render(); },
   'note-save': async () => {
@@ -1578,6 +1598,7 @@ const ACTS = {
     geo.sel = { site: id }; geo.route = null; ui.err = ''; render();
     if (ll && geo.map) geo.map.easeTo({ center: [ll[1], ll[0]], zoom: Math.max(geo.map.getZoom(), 14) });
   },
+  'map-more': el => { geo.more = geo.more === el.dataset.id ? null : el.dataset.id; render(); },
   'map-close': () => { geo.sel = null; geo.route = null; render(); },
   // Directions: draw the way there on our own map. No truck spot, or no way found: the link opens Google Maps, as before.
   'map-route': (el, e) => {

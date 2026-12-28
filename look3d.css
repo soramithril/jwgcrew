@@ -38,12 +38,12 @@ html.night{
   --shadow:var(--raise)}
 
 /* ---------- 2. the scene behind everything ---------- */
-html{background:
+body::before{background:
     radial-gradient(120% 60% at 15% -10%,rgba(255,255,255,.9) 0,rgba(255,255,255,0) 60%),
     radial-gradient(90% 50% at 100% 100%,rgba(205,240,221,.55) 0,rgba(205,240,221,0) 62%),
     linear-gradient(180deg,#e5f2ec 0%,#d5e9e0 60%,#d2e7de 100%);
-  background-color:#e5f2ec;background-attachment:fixed}
-html.night{background:
+  background-color:#e5f2ec}
+html.night body::before{background:
     radial-gradient(circle at 34px 48px,#fff 0,#fff 1.2px,transparent 1.9px) 0 0/236px 214px,
     radial-gradient(circle at 150px 22px,#e2f6ed 0,#e2f6ed 1px,transparent 1.7px) 0 0/236px 214px,
     radial-gradient(circle at 198px 148px,#fff 0,#fff 1.5px,transparent 2.2px) 0 0/314px 262px,
@@ -51,7 +51,14 @@ html.night{background:
     radial-gradient(120% 60% at 15% -10%,rgba(131,210,175,.42) 0,rgba(131,210,175,0) 60%),
     radial-gradient(90% 50% at 96% 104%,rgba(109,187,144,.4) 0,rgba(109,187,144,0) 62%),
     linear-gradient(180deg,#0b271b 0%,#143a29 46%,#1f523c 100%);
-  background-color:#0f2b1f;background-attachment:fixed}
+  background-color:#0f2b1f}
+/* The scene is its own still layer: on iPhones a background on the page itself moves with a pull and shows a seam. */
+body::before{content:"";position:fixed;left:0;right:0;top:0;height:100vh;height:100lvh;z-index:-1;pointer-events:none}
+html{background:#e5f2ec;overscroll-behavior-y:none}html.night{background:#0f2b1f}
+.s.full{overscroll-behavior-y:none}
+/* Behind the iPhone's clock and island: a solid cap with a soft edge, so what scrolls up fades out instead of being chopped off. */
+body::after{content:"";position:fixed;left:0;right:0;top:0;z-index:20;pointer-events:none;height:calc(env(safe-area-inset-top)*1.3);background:linear-gradient(#0f4a33 0,#0f4a33 74%,rgba(15,74,51,0))}
+html.night body::after{background:linear-gradient(#0b271b 0,#0b271b 74%,rgba(11,39,27,0))}
 .aur{opacity:.4}
 html.night .aur{opacity:.14}
 html.night[data-mood]:not([data-mood=""]) .aur{opacity:.22}
@@ -344,11 +351,13 @@ html.summer{
   --raise:-6px -6px 16px rgba(255,255,255,.9),8px 12px 26px rgba(70,120,90,.3),inset 1px 1px 0 #fff,inset -1px -1px 0 rgba(70,120,90,.14);
   --raise-sm:-3px -3px 8px rgba(255,255,255,.9),4px 6px 12px rgba(70,120,90,.28),inset 1px 1px 0 #fff,inset -1px -1px 0 rgba(70,120,90,.12);
   --press:inset 4px 4px 9px rgba(70,120,90,.4),inset -3px -3px 7px rgba(255,255,255,.95);
+  background:#e4f3e2}
+html.summer body::before{
   background:
     radial-gradient(120% 60% at 15% -10%,rgba(255,255,255,.9) 0,rgba(255,255,255,0) 60%),
     radial-gradient(90% 50% at 100% 100%,rgba(255,224,160,.6) 0,rgba(255,224,160,0) 62%),
     linear-gradient(180deg,#dff1f4 0%,#dcf0dc 60%,#d3ebcf 100%);
-  background-color:#e4f3e2;background-attachment:fixed}
+  background-color:#e4f3e2}
 html.summer.night{
   --bg:#0a2318;--bg2:#17412f;--card:#19412f;--well:#0b271a;--g-bg:#214a38;--g-ink:#d9f2ea;--mute:#b6d6d4;--line:rgba(180,230,220,.17);
   --face:linear-gradient(145deg,#24543f 0%,#1a4432 45%,#123526 100%);
@@ -356,11 +365,13 @@ html.summer.night{
   --raise:-5px -5px 14px rgba(110,200,190,.12),9px 12px 26px rgba(3,13,9,.62),inset 1px 1px 0 rgba(200,245,235,.2),inset -1px -1px 0 rgba(0,0,0,.3);
   --raise-sm:-3px -3px 8px rgba(110,200,190,.12),5px 6px 12px rgba(3,13,9,.6),inset 1px 1px 0 rgba(200,245,235,.22),inset -1px -1px 0 rgba(0,0,0,.3);
   --press:inset 4px 4px 10px rgba(3,13,9,.72),inset -2px -2px 6px rgba(120,220,200,.17);
+  background:#0e3a27}
+html.summer.night body::before{
   background:
     radial-gradient(circle at 34px 48px,#fff 0,#fff 1.2px,transparent 1.9px) 0 0/236px 214px,
     radial-gradient(circle at 198px 148px,#fff 0,#fff 1.5px,transparent 2.2px) 0 0/314px 262px,
     radial-gradient(120% 60% at 15% -10%,rgba(109,192,156,.4) 0,rgba(109,192,156,0) 60%),
     radial-gradient(90% 50% at 96% 104%,rgba(74,170,150,.4) 0,rgba(74,170,150,0) 62%),
     linear-gradient(180deg,#0a2b1d 0%,#0f3d29 46%,#184d36 100%);
-  background-color:#0e3a27;background-attachment:fixed}
+  background-color:#0e3a27}
 html.summer .foot::before{display:none}

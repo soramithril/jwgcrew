@@ -538,7 +538,7 @@ html.night .mc-btns .mc-done:active:not(:disabled){box-shadow:inset 0 3px 7px rg
 .ml.ok{opacity:1}.ml.ok:not(.lit) .ml-name,.ml.ok:not(.lit) .ml-steps{opacity:.75}
 /* v36: a phone shows the same three as the tablet, stacked: map, card, list. The card stays at the top while the list scrolls. */
 .s.full:not(.split){display:flex}
-.s.full:not(.split) .mapwrap{flex:none;height:max(260px,40vh);height:max(260px,40dvh)}
+.s.full:not(.split) .mapwrap{flex:none;height:calc(max(260px,40vh) + env(safe-area-inset-top));height:calc(max(260px,40dvh) + env(safe-area-inset-top))}
 .s.full:not(.split) .mp-btns{top:calc(env(safe-area-inset-top) + 10px)}
 .s.full:not(.split) .mp-state{top:calc(env(safe-area-inset-top) + 68px)}
 .s.full:not(.split) .map-top{right:auto}
@@ -548,8 +548,11 @@ html.night .mc-btns .mc-done:active:not(:disabled){box-shadow:inset 0 3px 7px rg
 .s.full:not(.split)>.mc-undo{position:fixed;z-index:4;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 126px)}
 .s.full:not(.split) .mc-list{display:flex;flex-direction:column;gap:8px;flex:none;padding:0 0 14px}
 .s.full:not(.split) .foot{position:sticky;bottom:0;margin-top:auto}
-@media (max-height:700px){.s.full:not(.split) .mapwrap{height:max(205px,33vh);height:max(205px,33dvh)}}
+@media (max-height:700px){.s.full:not(.split) .mapwrap{height:calc(max(205px,33vh) + env(safe-area-inset-top));height:calc(max(205px,33dvh) + env(safe-area-inset-top))}}
 @media (max-height:500px){.s.full:not(.split) .mapwrap{height:70vh;height:70dvh}.s.full:not(.split) .foot{position:relative}.s.full:not(.split)>.mc-undo{bottom:12px}}
 /* The pictures carry their own shadow. A second one from here is cut off in a square on iPhones. */
 .fel.art{filter:none;width:90px;height:90px}
 .mc.why .mc-name{margin-right:0}.mc .mc-note+.mc-btns{margin-top:12px}
+/* v37: a time off request that can still be cancelled opens with a tap. */
+.to-tap{width:100%;min-height:56px;background:none;color:inherit;font:inherit;text-align:left;gap:10px}.to-tap>span:first-child{flex:1}
+.to-v{flex:none;width:11px;height:11px;border:solid var(--mute);border-width:0 3px 3px 0;transform:rotate(45deg) translate(-3px,-3px);transition:transform .2s}.to-v.up{transform:rotate(225deg) translate(-3px,-3px)}

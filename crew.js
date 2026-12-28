@@ -61,7 +61,7 @@ async function rpc(fn, args) {
   if (!error) return data;
   if (/fetch|network|load failed|timed out/i.test(error.message)) throw new Error(NO_SIGNAL);
   if (/schema cache|function |JWT|violates|syntax|permission|column|relation/i.test(error.message)) throw new Error('Something went wrong. Try again, or call the office.');
-  throw new Error(error.message.replace(/\bBarb\b/g, 'the office')); // older messages from the database name her
+  throw new Error(error.message.replace(/\bBarb\b/g, 'the office').replace(/\btruck\b/g, 'vehicle')); // older messages from the database name her, and say truck
 }
 
 // A truck tablet: set up as a truck, not a person. It only ever sees the snow list and map.
@@ -159,9 +159,9 @@ function metresFromShop(c) {
 const truckList = () => {
   const me = first().replace(/[^\w]/g, ''), mine = me ? new RegExp('\\b' + me + '\\b', 'i') : null, last = ui.me.last_truck;
   const rank = t => mine && mine.test(t.name) ? 0 : t.id === last ? 1 : 2; // one named after you, then your last one, then the rest
-  return ui.me.trucks.slice().sort((a, b) => rank(a) - rank(b)).concat([{ id: 'none', name: 'No truck (shop / yard)' }]);
+  return ui.me.trucks.slice().sort((a, b) => rank(a) - rank(b)).concat([{ id: 'none', name: 'No vehicle (shop / yard)' }]);
 };
-const truckName = () => ui.me.shift.truck ? ui.me.shift.truck.name : 'No truck';
+const truckName = () => ui.me.shift.truck ? ui.me.shift.truck.name : 'No vehicle';
 
 function showTrucks(kind) {
   const ids = truckList().map(t => t.id);
@@ -800,6 +800,8 @@ function glideTrucks(fc) {
   })(t0);
 }
 
+// How far down the floating title reaches on a phone, the iPhone's island included.
+const headH = () => { const h = document.querySelector('.map-top'); return h ? h.offsetTop + h.offsetHeight : 60; };
 // Show what matters: you and the sites still left for you; if none, every site and truck out working.
 function fitMap(d, first) {
   const pts = d.sites.filter(x => x.left.length).map(x => x.ll);
@@ -809,7 +811,7 @@ function fitMap(d, first) {
   if (!pts.length) pts.push(YARD_PT);
   const lats = pts.map(p => p[0]), lngs = pts.map(p => p[1]);
   geo.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
-    { padding: split() ? { top: 70, bottom: 60, left: 50, right: 150 } : { top: 70, bottom: 75, left: 50, right: 50 }, maxZoom: 15, duration: first ? (CALM.matches ? 0 : 1200) : 600 }); // the first look glides in from the whole town
+    { padding: split() ? { top: 70, bottom: 60, left: 50, right: 150 } : { top: headH() + 12, bottom: 75, left: 50, right: 50 }, maxZoom: 15, duration: first ? (CALM.matches ? 0 : 1200) : 600 }); // the first look glides in from the whole town
 }
 
 const fShort = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
@@ -864,8 +866,8 @@ function mapCard(d) {
     const at = t ? whereIs(d, d.trucks.find(x => x.t.id === t.id) || { t, stale: true }) : '';
     const yard = sel.yard ? d.trucks.filter(x => x.yard && !x.me).map(x => x.t.name) : null;
     return `<div class="mc">${err}<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>${yard
-      ? `<div class="mc-kick">At the yard</div><div class="mc-name">${yard.length} truck${yard.length === 1 ? '' : 's'} parked</div><p class="mc-line">${esc(yard.join(', '))}</p>`
-      : `<div class="mc-kick">${JOB[t.does] ? JOB[t.does] + ' truck' : 'Truck'}</div><div class="mc-name">${esc(t.name)}</div>
+      ? `<div class="mc-kick">At the yard</div><div class="mc-name">${yard.length} vehicle${yard.length === 1 ? '' : 's'} parked</div><p class="mc-line">${esc(yard.join(', '))}</p>`
+      : `<div class="mc-kick">${JOB[t.does] ? JOB[t.does] + ' truck' : 'Vehicle'}</div><div class="mc-name">${esc(t.name)}</div>
         <p class="mc-line">${t.driving ? `Driving, ${Math.round(t.speed || 0)} km/h` : 'Stopped'}${at.startsWith('at ') ? ' ' + esc(at) : ''} · GPS ${mins(t.at) < 2 ? 'just now' : seenAt(t.at)}</p>`}</div>`;
   }
   // Why can't you do it: one tap on a reason.
@@ -938,7 +940,7 @@ function mapCard(d) {
   if (!d.open) return ''; // no run on: nothing to say, the map and the list are the screen
   const msg = d.mine.length && !d.leftCount ? 'Nothing left for you. Every site has your step done.'
     : d.mine.length ? 'Tap a site to tick it off.'
-    : 'Tap a site or a truck to see it.';
+    : 'Tap a site or a vehicle to see it.';
   return `<div class="mc"><p class="mc-line">${msg}</p></div>`;
 }
 
@@ -1021,7 +1023,7 @@ function mapView() {
       <div id="map-slot" class="map-slot"></div>
       <div class="mp-state">${live}${queue().length ? `<span class="mp-wait">${queue().length} tick${queue().length === 1 ? '' : 's'} waiting for signal</span>` : ''}</div>
       ${split() ? undo : ''}
-      <div class="mp-btns">${d.me ? '<button data-act="map-me">My truck</button>' : ''}${split() ? '<button data-act="map-all">Show all</button>' : ''}</div>
+      <div class="mp-btns">${d.me ? '<button data-act="map-me">Find me</button>' : ''}${split() ? '<button data-act="map-all">Show all</button>' : ''}</div>
     </div>
     ${mapCard(d)}${split() ? '' : d.S ? listToggle() : ui.snow && ui.snow.none ? '<div class="mc"><p class="mc-line">No snow sites to show yet.</p></div>' : ''}${mapList(d)}${split() ? '' : undo}`;
 }
@@ -1159,9 +1161,9 @@ const tab = (on, id, icon, label) => `<button class="tab ${on === id ? 'on' : ''
 const snowSeason = () => { const m = Number(ymd(Date.now()).slice(5, 7)); return m >= 11 || m <= 4 || !!(ui.me.callout && ui.me.callout.kind !== 'other'); };
 let pillAt = null; // where the tab pill sat on the last screen, so it can slide from there
 const tabsBar = on => {
-  const ids = ['clock', ...(snowSeason() ? ['snow'] : []), 'hours', 'timeoff'], i = ids.indexOf(on);
-  return `<nav class="tabs" aria-label="App sections"><i class="pill" style="--n:${ids.length};--i:${i};--from:${pillAt == null ? i : pillAt}"></i>${tab(on, 'clock', ICON.clock, 'Clock')}${snowSeason() ? tab(on, 'snow', ICON.snow, 'Snow sites') : ''}${
-    tab(on, 'hours', ICON.cal, 'My hours')}${tab(on, 'timeoff', ICON.sun, 'Time off')}</nav>`;
+  const ids = ['clock', 'hours', 'timeoff', ...(snowSeason() ? ['snow'] : [])], i = ids.indexOf(on);
+  return `<nav class="tabs" aria-label="App sections"><i class="pill" style="--n:${ids.length};--i:${i};--from:${pillAt == null ? i : pillAt}"></i>${tab(on, 'clock', ICON.clock, 'Clock')}${
+    tab(on, 'hours', ICON.cal, 'My hours')}${tab(on, 'timeoff', ICON.sun, 'Time off')}${snowSeason() ? tab(on, 'snow', ICON.snow, 'Snow sites') : ''}</nav>`;
 };
 // The foot is pinned to the bottom of every screen: the main button (lowest), then the tabs. A truck tablet has no tabs.
 const foot = (actions, on) => `<div class="foot">${actions}${on && !tablet() ? tabsBar(on) : ''}</div>`;
@@ -1169,8 +1171,8 @@ const tabs = on => foot('', on);
 const shiftText = t => t ? (t.end ? `${hm(t.start)} – ${hm(t.end)}` : hm(t.start)) : 'Not on the schedule';
 const KIND = { clock_in: 'Clocked in', clock_out: 'Clocked out', break_start: 'Break started', break_end: 'Break ended' };
 const punchText = p => p.kind === 'truck'
-  ? `Switched to ${p.truck === 'No truck' ? 'no truck' : esc(p.truck)} at ${dayTime(p.at)}`
-  : `${KIND[p.kind]} ${dayTime(p.at)}${p.kind === 'clock_in' && p.truck ? ` · ${esc(p.truck)}` : ''}`;
+  ? `Switched to ${p.truck === 'No truck' ? 'no vehicle' : esc(p.truck)} at ${dayTime(p.at)}`
+  : `${KIND[p.kind]} ${dayTime(p.at)}${p.kind === 'clock_in' && p.truck ? ` · ${p.truck === 'No truck' ? 'no vehicle' : esc(p.truck)}` : ''}`;
 
 const calloutCard = () => {
   const c = ui.me.callout;
@@ -1190,7 +1192,7 @@ const pushCard = () => {
 const KEEPS = `<div class="card"><h3>What this app keeps</h3><ul class="keeps">
   <li>The time of each clock-in, clock-out and break.</li>
   <li>Where this phone was <b>at the second you tap</b>, to show the punch was at the shop. Never in between, never after you clock out.</li>
-  <li>Which truck you picked. Company trucks have their own GPS.</li></ul>
+  <li>Which vehicle you picked. Company vehicles have their own GPS.</li></ul>
   <p class="muted">The office sees it, for payroll. It is kept with the payroll records, on a secure service in the United States.</p></div>`;
 const who = () => tablet() ? esc(ui.me.truck.name) : esc(ui.me.crew.name);
 
@@ -1268,9 +1270,9 @@ const SCREENS = {
       const t = me.today, worked = now - since - me.shift.break_min * 60000;
       const len = t && t.end ? ((Number(t.end.slice(0, 2)) * 60 + Number(t.end.slice(3, 5)) - Number(t.start.slice(0, 2)) * 60 - Number(t.start.slice(3, 5)) + 1440) % 1440) * 60000 : 8 * 3600000;
       return sceneTop() + ringHero({ name: 'wheel', tone: 'green', kick: 'On the clock', ms: worked, sub: `Since ${dayTime(since)}`, frac: worked / len, live: true, note: 'Lunch is paid' }) + noteCard + `
-        <div class="card">${row("Today's shift", shiftText(me.today))}${row('Truck', esc(truckName()))}${row('This week so far', hrs(me.week_hours))}
-          ${me.shift.truck_back ? `<p class="muted">Truck back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
-        ${btn('switch-truck', 'Switch truck', 'ghost sm')}
+        <div class="card">${row("Today's shift", shiftText(me.today))}${row('Vehicle', esc(truckName()))}${row('This week so far', hrs(me.week_hours))}
+          ${me.shift.truck_back ? `<p class="muted">Vehicle back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
+        ${btn('switch-truck', 'Switch vehicle', 'ghost sm')}
         ${punches}${pushCard()}
         ${btn('break-ask', 'Unpaid break (slow day only)', 'ghost sm')}${lookBtn()}
         ${SP()}${foot(btn('clock_out', 'Clock out', 'red'), 'clock')}`;
@@ -1299,12 +1301,12 @@ const SCREENS = {
 
   truck: () => {
     const sw = ui.truckFor === 'switch';
-    return hero('jwg-truck', 'green', sw ? 'Switch truck' : 'Clock in', sw ? 'Which truck now?' : 'Which truck today?',
-      sw ? `Now: ${esc(truckName())}` : "Pick the truck you're in.") + `
+    return hero('jwg-truck', 'green', sw ? 'Switch vehicle' : 'Clock in', sw ? 'Which vehicle now?' : 'Which vehicle today?',
+      sw ? `Now: ${esc(truckName())}` : "Pick the one you're driving or riding in.") + `
       <div class="names">${truckList().map(t => `<button class="who ${ui.truckPick === t.id ? 'on' : ''}" data-act="truck-pick" data-id="${esc(t.id)}"><b>${esc(t.name)}</b>${
         ui.truckPick === t.id ? '<span class="sp"></span><span class="tick">Picked</span>' : ''}</button>`).join('')}</div>
       ${SP()}${foot(btn(sw && ui.truckBack ? 'tab-snow' : 'home', 'Cancel', 'ghost sm') + (sw
-        ? btn('truck-switch', 'Switch truck', '', !ui.truckPick || ui.truckPick === (ui.me.shift.truck ? ui.me.shift.truck.id : 'none'))
+        ? btn('truck-switch', 'Switch vehicle', '', !ui.truckPick || ui.truckPick === (ui.me.shift.truck ? ui.me.shift.truck.id : 'none'))
         : btn('truck-go', 'Clock in', '', !ui.truckPick)))}`;
   },
 
@@ -1375,13 +1377,10 @@ const SCREENS = {
       const pills = (shifts.some(x => !x.end) ? ' <span class="pill p-ok">on now</span>' : '') +
         (shifts.some(x => x.end && ymd(x.end) !== date) ? ' <span class="pill p-g">overnight</span>' : '');
       const total = shifts.reduce((a, x) => a + Number(x.hours), 0);
-      return { date, label, total, row: `<div class="row"><span>${label} ${monthDay(date)}${pills}</span>${shifts.length ? `<b>${hrs(total)}</b>` : '<span class="muted">none</span>'}</div>` };
+      return { row: `<div class="row"><span>${label} ${monthDay(date)}${pills}</span>${shifts.length ? `<b>${hrs(total)}</b>` : '<span class="muted">none</span>'}</div>` };
     });
-    const top = Math.max(8, ...days.map(d => d.total)), today = ymd(Date.now());
-    const chart = `<div class="card wkchart" aria-hidden="true">${days.map(d => `<div class="wb ${d.total ? '' : 'none'} ${d.date === today ? 'now' : ''}">
-      <span>${!d.total ? '' : d.total < 1 ? Math.max(1, Math.round(d.total * 60)) + 'm' : hrs(d.total).replace(' ', '').replace('m', '')}</span><div class="wbar"><i style="height:${d.total ? Math.max(6, d.total / top * 100).toFixed(0) : 0}%"></i></div><b>${d.label}</b></div>`).join('')}</div>`;
     return hero('sticker', 'green', `Week of ${monthDay(start)}`, w ? hrs(w.total_hours) : '…', 'Hours only. The office checks them before payroll.') + `
-      ${chart}<div class="card">${days.map(d => d.row).join('')}</div>
+      <div class="card">${days.map(d => d.row).join('')}</div>
       <div class="wk">${btn('prev-week', 'Last week', 'ghost sm')}${btn('next-week', 'Next week', 'ghost sm', start >= thisWeek)}</div>
       <p class="muted ctr">Something look wrong? Tell the office and they can fix it.</p>
       ${SP()}${foot('', 'hours')}`;
@@ -1391,10 +1390,14 @@ const SCREENS = {
   snow: () => mapView() + tabs('snow'),
 
   timeoff: () => {
-    const STATUS = { pending: '<span class="pill p-org">Waiting for the office</span>', approved: "<span class=\"pill p-ok\">OK'd</span>", denied: "<span class=\"pill p-bad\">Not OK'd</span>" };
-    const list = ui.me.timeoff.map(t => `<div class="to"><div class="row"><span><b>${dayRange(t.start, t.end)}</b><br>${esc(t.kind_label)}</span>${STATUS[t.status]}</div>${
-      t.note ? `<p class="muted">${esc(t.note)}</p>` : ''}${t.decision_note ? `<p class="muted">Office: ${esc(t.decision_note)}</p>` : ''}${
-      t.status === 'pending' ? `<button class="btn ghost sm" data-act="to-cancel" data-id="${esc(t.id)}">Cancel this request</button>` : ''}</div>`).join('');
+    const STATUS = { pending: '<span class="pill p-org">Waiting</span>', approved: "<span class=\"pill p-ok\">OK'd</span>", denied: "<span class=\"pill p-bad\">Not OK'd</span>" };
+    const list = ui.me.timeoff.map(t => {
+      const can = t.status === 'pending', open = can && ui.toOpen === String(t.id);
+      const line = `<span><b>${dayRange(t.start, t.end)}</b><br>${esc(t.kind_label)}</span>${STATUS[t.status]}`;
+      return `<div class="to">${can ? `<button class="row to-tap" data-act="to-open" data-id="${esc(t.id)}" aria-expanded="${open}">${line}<i class="to-v${open ? ' up' : ''}" aria-hidden="true"></i></button>` : `<div class="row">${line}</div>`}${
+        t.note ? `<p class="muted">${esc(t.note)}</p>` : ''}${t.decision_note ? `<p class="muted">Office: ${esc(t.decision_note)}</p>` : ''}${
+        open ? `<button class="btn ghost sm" data-act="to-cancel" data-id="${esc(t.id)}">Cancel this request</button>` : ''}</div>`;
+    }).join('');
     return hero('envelope-wave', 'green', 'Time off', 'Need a day off?', "Ask here. The office says OK or not. OK'd days go on the schedule.") + `
       ${list ? `<div class="card"><h3>Your requests</h3>${list}</div>` : '<p class="muted">No requests yet.</p>'}
       ${SP()}${foot(btn('to-new', 'Ask for time off'), 'timeoff')}`;
@@ -1581,6 +1584,7 @@ const ACTS = {
   'to-new': () => newTimeoff(),
   'to-kind': el => { ui.to.kind = el.dataset.id; render(); },
   'to-send': () => sendTimeoff(),
+  'to-open': el => { ui.toOpen = ui.toOpen === String(el.dataset.id) ? null : el.dataset.id; render(); },
   'to-cancel': el => cancelTimeoff(el.dataset.id),
   push: () => turnOnPush(),
 };

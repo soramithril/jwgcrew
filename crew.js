@@ -1047,8 +1047,9 @@ async function sendTimeoff() {
   ui.busy = ''; render();
 }
 
+let toAt = 0;
 async function cancelTimeoff(id) {
-  if (!confirm('Cancel this time off request?')) return;
+  ui.toAsk = null;
   ui.err = ''; ui.busy = 'Cancelling…'; render();
   try { const me = await rpc('tc_timeoff_cancel', { p_device_key: DEVICE, p_id: id }); ++meSeq; ui.me = me; } catch (e) { ui.err = e.message; }
   ui.busy = ''; render();
@@ -1391,13 +1392,10 @@ const SCREENS = {
 
   timeoff: () => {
     const STATUS = { pending: '<span class="pill p-org">Waiting</span>', approved: "<span class=\"pill p-ok\">OK'd</span>", denied: "<span class=\"pill p-bad\">Not OK'd</span>" };
-    const list = ui.me.timeoff.map(t => {
-      const can = t.status === 'pending', open = can && ui.toOpen === String(t.id);
-      const line = `<span><b>${dayRange(t.start, t.end)}</b><br>${esc(t.kind_label)}</span>${STATUS[t.status]}`;
-      return `<div class="to">${can ? `<button class="row to-tap" data-act="to-open" data-id="${esc(t.id)}" aria-expanded="${open}">${line}<i class="to-v${open ? ' up' : ''}" aria-hidden="true"></i></button>` : `<div class="row">${line}</div>`}${
-        t.note ? `<p class="muted">${esc(t.note)}</p>` : ''}${t.decision_note ? `<p class="muted">Office: ${esc(t.decision_note)}</p>` : ''}${
-        open ? `<button class="btn ghost sm" data-act="to-cancel" data-id="${esc(t.id)}">Cancel this request</button>` : ''}</div>`;
-    }).join('');
+    const list = ui.me.timeoff.map(t => `<div class="to"><div class="row"><span><b>${dayRange(t.start, t.end)}</b><br>${esc(t.kind_label)}</span>${STATUS[t.status]}</div>${
+      t.note ? `<p class="muted">${esc(t.note)}</p>` : ''}${t.decision_note ? `<p class="muted">Office: ${esc(t.decision_note)}</p>` : ''}${
+      t.status !== 'pending' ? '' : ui.toAsk !== String(t.id) ? `<button class="btn ghost sm" data-act="to-ask" data-id="${esc(t.id)}">Cancel this request</button>`
+      : `<div class="to-sure" role="alert"><b>Are you sure you want to cancel this request?</b><div><button class="btn red sm" data-act="to-cancel" data-id="${esc(t.id)}">Yes, cancel it</button><button class="btn ghost sm" data-act="to-keep">No, keep it</button></div></div>`}</div>`).join('');
     return hero('envelope-wave', 'green', 'Time off', 'Need a day off?', "Ask here. The office says OK or not. OK'd days go on the schedule.") + `
       ${list ? `<div class="card"><h3>Your requests</h3>${list}</div>` : '<p class="muted">No requests yet.</p>'}
       ${SP()}${foot(btn('to-new', 'Ask for time off'), 'timeoff')}`;
@@ -1580,12 +1578,13 @@ const ACTS = {
   'map-all': () => { mapUp(); fitMap(mapData(), false); },
   season: el => { localStorage.setItem('jwgcrew.season', el.dataset.v || ''); render(); },
   look: el => { localStorage.setItem('jwgcrew.plain', el.dataset.v || ''); render(); },
-  'tab-timeoff': () => { ui.err = ''; ui.view = 'timeoff'; render(); loadMe(); },
+  'tab-timeoff': () => { ui.err = ''; ui.toAsk = null; ui.view = 'timeoff'; render(); loadMe(); },
   'to-new': () => newTimeoff(),
   'to-kind': el => { ui.to.kind = el.dataset.id; render(); },
   'to-send': () => sendTimeoff(),
-  'to-open': el => { ui.toOpen = ui.toOpen === String(el.dataset.id) ? null : el.dataset.id; render(); },
-  'to-cancel': el => cancelTimeoff(el.dataset.id),
+  'to-ask': el => { ui.toAsk = String(el.dataset.id); toAt = Date.now(); render(); },
+  'to-keep': () => { ui.toAsk = null; render(); },
+  'to-cancel': el => { if (Date.now() - toAt > 500) cancelTimeoff(el.dataset.id); }, // a double tap on Cancel can't also press Yes
   push: () => turnOnPush(),
 };
 

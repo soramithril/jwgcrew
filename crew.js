@@ -158,26 +158,33 @@ function metresFromShop(c) {
 }
 
 // ---------- trucks ----------
-// The pick list: the office's visible trucks, then "No truck" last.
-const truckList = () => {
-  const me = first().replace(/[^\w]/g, ''), mine = me ? new RegExp('\\b' + me + '\\b', 'i') : null, last = ui.me.last_truck;
-  const set = usual().map(u => u.id);
-  const rank = t => set.length && t.id === ui.me.vehicle.pick ? -2 : set.includes(t.id) ? -1 : mine && mine.test(t.name) ? 0 : t.id === last ? 1 : 2; // the ones the office set for you, one named after you, your last one, then the rest
-  return ui.me.trucks.slice().sort((a, b) => rank(a) - rank(b)).concat([{ id: 'none', name: 'No vehicle (shop / yard)' }]);
+// The pick list in sections: yours first (what the office set, one named after you, your last one), then by kind of vehicle. "No vehicle" is last,
+// or for office people (017) it is called Office and is first. The kind comes from the Geotab name.
+const KINDS = [['Hinos', /hino/i], ['Trucks and vans', /^(?!.*(hino|tractor|loader|skid|kubota))/i], ['Tractors, loader and Kubotas', /^(?!.*hino).*(tractor|loader|skid|kubota)/i]];
+const kindRank = t => /tractor/i.test(t.name) ? 0 : /kubota/i.test(t.name) ? 2 : 1; // tractors, then the loader and skid steer, then the Kubotas
+const noTruck = () => ({ id: 'none', name: office() ? 'Office' : 'No vehicle (shop / yard)' });
+const truckGroups = () => {
+  const me = first().replace(/[^\w]/g, ''), named = me ? new RegExp('\\b' + me + '\\b', 'i') : null, pick = ui.me.vehicle && ui.me.vehicle.pick;
+  const set = usual().map(u => u.id), mine = t => set.includes(t.id) || named && named.test(t.name) || t.id === ui.me.last_truck;
+  const yours = ui.me.trucks.filter(mine).sort((a, b) => (b.id === pick) - (a.id === pick) || set.includes(b.id) - set.includes(a.id)), rest = ui.me.trucks.filter(t => !mine(t));
+  return [['Yours', (office() ? [noTruck()] : []).concat(yours)], ...KINDS.map(([title, re]) => [title, rest.filter(t => re.test(t.name)).sort((a, b) => kindRank(a) - kindRank(b))]), ['Not driving', office() ? [] : [noTruck()]]].filter(([, l]) => l.length);
 };
 // Set by the office (015): locked = one vehicle, nothing to pick. Otherwise a usual one for each kind of work, already picked, changeable.
-const locked = () => ui.me.vehicle && ui.me.vehicle.locked || null;
+// 017: 'always' in the office works the same way, with Office as the one thing they're set to.
+const office = () => ui.me.vehicle && ui.me.vehicle.office || null;
+const locked = () => office() === 'always' ? noTruck() : ui.me.vehicle && ui.me.vehicle.locked || null;
 const usual = () => ui.me.vehicle && ui.me.vehicle.mine || [];
 const WORK = { plow: 'plowing', salt: 'salting', day: 'daytime' };
-const truckName = () => ui.me.shift.truck ? ui.me.shift.truck.name : 'No vehicle';
+const nowIn = () => ui.me.shift.truck ? ui.me.shift.truck.id : 'none';
+const truckName = () => ui.me.shift.truck ? ui.me.shift.truck.name : office() ? 'Office' : 'No vehicle';
 
 const usualFor = id => { const w = usual().filter(u => u.id === id).map(u => WORK[u.work]); return w.length ? `<span class="muted">Yours for ${w.join(' and ')}</span>` : ''; };
 
 function showTrucks(kind) {
-  const ids = truckList().map(t => t.id);
+  const ids = truckGroups().flatMap(([, l]) => l.map(t => t.id));
   ui.truckFor = kind; ui.err = '';
   // Clock in: last truck pre-picked so most days it's one tap. Switch: start on the truck they're in now.
-  const pre = kind === 'in' ? (usual().length ? ui.me.vehicle.pick : ui.me.last_truck) : (ui.me.shift.truck ? ui.me.shift.truck.id : 'none');
+  const pre = kind === 'in' ? (usual().length || office() ? ui.me.vehicle.pick : ui.me.last_truck) : nowIn();
   ui.truckPick = ids.includes(pre) ? pre : null;
   ui.view = 'truck'; render();
   if (kind === 'in') warmGps();
@@ -869,10 +876,11 @@ function cantTick(d) {
   const go = (act, label) => `<button class="btn mc-done" data-act="${act}">${label}</button>`;
   if (!ui.me.shift) return { title: 'Clock in to tick sites', text: locked() ? 'Then you can tick sites here.' : 'You pick your vehicle when you clock in. Then you can tick sites here.', btn: go('tab-clock', 'Go to clock in') };
   const t = ui.me.shift.truck, l = locked();
+  if (office() === 'always') return { title: "You're set to the office", text: 'You can see every site here. The crews tick them.', btn: '' };
   if (l && t && t.id === l.id) return { title: "This vehicle doesn't do snow sites", text: `The office set you to ${esc(l.name)}. Call them if that's wrong.`, btn: '' };
   if (l) return { title: `You're set to ${esc(l.name)}`, text: 'Switch to it to tick sites.', btn: go('snow-truck', `Switch to ${esc(l.name)}`) };
   return t ? { title: "This vehicle doesn't do snow sites", text: `You're in ${esc(t.name)}. If that's wrong, switch to the one you're driving.`, btn: go('snow-truck', 'Switch vehicle') }
-    : { title: 'No vehicle picked', text: 'Pick the one you\'re driving. Then you can tick sites.', btn: go('snow-truck', 'Pick your vehicle') };
+    : { title: office() ? "You're in the office" : 'No vehicle picked', text: `${office() ? 'Driving now? ' : ''}Pick the one you're driving. Then you can tick sites.`, btn: go('snow-truck', 'Pick your vehicle') };
 }
 
 // The card at the bottom: one thing at a time, in big type, with big buttons.
@@ -1194,10 +1202,11 @@ const tabsBar = on => {
 const foot = (actions, on) => `<div class="foot">${actions}${on && !tablet() ? tabsBar(on) : ''}</div>`;
 const tabs = on => foot('', on);
 const shiftText = t => t ? (t.end ? `${hm(t.start)} – ${hm(t.end)}` : hm(t.start)) : 'Not on the schedule';
+const shiftRow = t => t || !office() ? row("Today's shift", shiftText(t)) : ''; // office people aren't on the crew schedule
 const KIND = { clock_in: 'Clocked in', clock_out: 'Clocked out', break_start: 'Break started', break_end: 'Break ended' };
 const punchText = p => p.kind === 'truck'
-  ? `Switched to ${p.truck === 'No truck' ? 'no vehicle' : esc(p.truck)} at ${dayTime(p.at)}`
-  : `${KIND[p.kind]} ${dayTime(p.at)}${p.kind === 'clock_in' && p.truck ? ` · ${p.truck === 'No truck' ? 'no vehicle' : esc(p.truck)}` : ''}`;
+  ? `Switched to ${p.truck === 'No truck' ? (office() ? 'the office' : 'no vehicle') : esc(p.truck)} at ${dayTime(p.at)}`
+  : `${KIND[p.kind]} ${dayTime(p.at)}${p.kind === 'clock_in' && p.truck ? ` · ${p.truck === 'No truck' ? (office() ? 'office' : 'no vehicle') : esc(p.truck)}` : ''}`;
 
 const calloutCard = () => {
   const c = ui.me.callout;
@@ -1295,9 +1304,9 @@ const SCREENS = {
       const t = me.today, worked = now - since - me.shift.break_min * 60000;
       const len = t && t.end ? ((Number(t.end.slice(0, 2)) * 60 + Number(t.end.slice(3, 5)) - Number(t.start.slice(0, 2)) * 60 - Number(t.start.slice(3, 5)) + 1440) % 1440) * 60000 : 8 * 3600000;
       return sceneTop() + ringHero({ name: 'wheel', tone: 'green', kick: 'On the clock', ms: worked, sub: `Since ${dayTime(since)}`, frac: worked / len, live: true, note: 'Lunch is paid' }) + noteCard + `
-        <div class="card">${row("Today's shift", shiftText(me.today))}${row('Vehicle', esc(truckName()))}${row('This week so far', hrs(me.week_hours))}
+        <div class="card">${shiftRow(me.today)}${row(office() && !me.shift.truck ? 'Working in' : 'Vehicle', esc(truckName()))}${row('This week so far', hrs(me.week_hours))}
           ${me.shift.truck_back ? `<p class="muted">Vehicle back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
-        ${!locked() ? btn('switch-truck', 'Switch vehicle', 'ghost sm') : me.shift.truck && me.shift.truck.id === locked().id ? '' : btn('truck-lock', `Switch to ${esc(locked().name)}`, 'ghost sm')}
+        ${!locked() ? btn('switch-truck', 'Switch vehicle', 'ghost sm') : nowIn() === locked().id ? '' : btn('truck-lock', `Switch to ${esc(locked().name)}`, 'ghost sm')}
         ${punches}${pushCard()}
         ${btn('break-ask', 'Unpaid break (slow day only)', 'ghost sm')}${lookBtn()}
         ${SP()}${foot(btn('clock_out', 'Clock out', 'red'), 'clock')}`;
@@ -1319,19 +1328,19 @@ const SCREENS = {
     }
     const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'truck';
     return sceneTop() + ringHero({ name: look, tone: 'green', kick: `${greet()}, ${esc(first())}`, big: 'Ready', sub: t ? `Shift starts ${hm(t.start)}` : 'when you are',
-      note: t || c ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in." }) + noteCard + calloutCard() + `
-      <div class="card">${row("Today's shift", shiftText(t))}${locked() ? row('Your vehicle', esc(locked().name)) : ''}${row('This week so far', hrs(me.week_hours))}</div>
+      note: t || c || office() ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in." }) + noteCard + calloutCard() + `
+      <div class="card">${shiftRow(t)}${locked() ? row(office() ? 'Working in' : 'Your vehicle', esc(locked().name)) : ''}${row('This week so far', hrs(me.week_hours))}</div>
       ${punches}${installCard()}${pushCard()}${lookBtn()}${SP()}${foot(btn('clock_in', 'Clock in'), 'clock')}`;
   },
 
   truck: () => {
     const sw = ui.truckFor === 'switch';
-    return hero('jwg-truck', 'green', sw ? 'Switch vehicle' : 'Clock in', sw ? 'Which vehicle now?' : 'Which vehicle today?',
-      sw ? `Now: ${esc(truckName())}` : "Pick the one you're driving or riding in.") + `
-      <div class="names">${truckList().map(t => `<button class="who ${ui.truckPick === t.id ? 'on' : ''}" data-act="truck-pick" data-id="${esc(t.id)}"><span><b>${esc(t.name)}</b>${usualFor(t.id)}</span>${
-        ui.truckPick === t.id ? '<span class="sp"></span><span class="tick">Picked</span>' : ''}</button>`).join('')}</div>
+    return hero('jwg-truck', 'green', sw ? 'Switch vehicle' : 'Clock in', sw ? (office() ? 'Office or driving now?' : 'Which vehicle now?') : office() ? 'Office or driving today?' : 'Which vehicle today?',
+      sw ? `Now: ${esc(truckName())}` : office() ? 'Driving? Pick the vehicle.' : "Pick the one you're driving or riding in.") + `
+      ${truckGroups().map(([title, l]) => `<h3 class="names-h">${title}</h3><div class="names">${l.map(t => `<button class="who ${ui.truckPick === t.id ? 'on' : ''}" data-act="truck-pick" data-id="${esc(t.id)}"><span><b>${esc(t.name)}</b>${usualFor(t.id)}</span>${
+        ui.truckPick === t.id ? '<span class="sp"></span><span class="tick">Picked</span>' : ''}</button>`).join('')}</div>`).join('')}
       ${SP()}${foot(btn(sw && ui.truckBack ? 'tab-snow' : 'home', 'Cancel', 'ghost sm') + (sw
-        ? btn('truck-switch', 'Switch vehicle', '', !ui.truckPick || ui.truckPick === (ui.me.shift.truck ? ui.me.shift.truck.id : 'none'))
+        ? btn('truck-switch', ui.truckPick === 'none' && office() ? 'Switch to Office' : 'Switch vehicle', '', !ui.truckPick || ui.truckPick === nowIn())
         : btn('truck-go', 'Clock in', '', !ui.truckPick)))}`;
   },
 

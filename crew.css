@@ -72,7 +72,7 @@ textarea{min-height:96px;resize:vertical}
 .who.on{border-color:var(--go);background:var(--ok-bg)}
 .who b{font-size:20px}.who>span>.muted{display:block}
 .av{width:40px;height:40px;border-radius:50%;background:var(--go);color:var(--on);display:grid;place-items:center;font-weight:800;flex:none}
-.names{display:flex;flex-direction:column;gap:10px}
+.names{display:flex;flex-direction:column;gap:10px}.names-h{margin:22px 4px 10px;font-size:18px;font-weight:800;color:var(--ink)}
 /* The foot: the main action and the tabs, always on screen at the bottom. */
 .foot{position:sticky;bottom:0;z-index:3;display:flex;flex-direction:column;gap:12px;margin:0 -8px;padding:12px 8px calc(env(safe-area-inset-bottom) + 12px);background:var(--bg);box-shadow:0 -14px 14px -8px var(--bg)}
 .tabs{display:flex;gap:4px;background:var(--card);border-radius:18px;padding:6px;box-shadow:var(--shadow)}

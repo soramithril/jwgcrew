@@ -328,7 +328,7 @@ function card({ kind, k, title, text, bar, ms = 7000 }) {
   el.className = `nc l-${kind}`;
   el.innerHTML = `<span class="nc-bd">${car(0)}<i>${POP[kind === 'cant' ? 'warn' : kind === 'undo' ? 'undo' : 'check']}</i></span><span class="nc-tx"><b>${esc(title)}</b><span>${esc(text)}</span>${
     bar ? `<span class="nc-bar"><i style="--a:${((bar[0] - 1) / bar[1]).toFixed(3)};--b:${(bar[0] / bar[1]).toFixed(3)}"></i></span>` : ''}</span>${snow ? `<span class="nc-sn"></span><span class="nc-go">${car(90)}</span>` : ''}`;
-  const most = split() ? 2 : 1; // a phone has room for one
+  const wrap = document.querySelector('.mapwrap'), most = split() && wrap && wrap.offsetHeight >= 340 ? 2 : 1; // a phone, or a tablet held upright, has room for one
   while (host.children.length >= most) host.firstElementChild.remove();
   host.appendChild(el); placeCards();
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms);
@@ -932,12 +932,12 @@ function mapCard(d) {
     const note = s.note || edit ? `<div class="mc-usual mc-sn"><span>${s.note ? `Note: <b>${esc(s.note)}</b>` : 'No note for this site'}</span>${edit ? `<button data-act="note-edit" data-id="${esc(s.id)}">${s.note ? 'Change' : 'Add a note'}</button>` : ''}</div>` : '';
     const doneBtns = can.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
     const no = cantTick(d);
-    // On a phone the card is the name and the button; everything else is behind More, so the map and the list get the room.
-    const slim = !split() && doneBtns && geo.more !== s.id, moreBtn = !split() && doneBtns ? `<button class="btn ghost mc-more" data-act="map-more" data-id="${esc(s.id)}" aria-expanded="${!slim}">${slim ? 'More' : 'Less'}</button>` : '';
+    // The card is the name and the button; everything else is behind More, so the map and the list get the room (tablets too).
+    const slim = doneBtns && geo.more !== s.id, moreBtn = doneBtns ? `<button class="btn ghost mc-more" data-act="map-more" data-id="${esc(s.id)}" aria-expanded="${!slim}">${slim ? 'More' : 'Less'}</button>` : '';
     return `<div class="mc${fresh ? ' pop' : ''}${slim ? ' slim' : ''}">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
       <div class="mc-kick">${here ? "You're here" : c.next ? 'Next for you' : c.wait ? 'Not plowed yet' : c.left.length ? 'Needs you' : c.skip ? 'Skipped' : s.done_at ? 'Done' : 'Site'}${here ? '' : rt ? ` · ${routeText(rt)} by road${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
       <div class="mc-name">${esc(s.name)}</div>
-      ${slim ? (s.note ? `<div class="mc-usual"><span>Note: <b>${esc(s.note)}</b></span></div>` : '') : `<div class="mc-steps">${status}</div>${note}${usualLine(s)}${split() ? '' : visitLines(s)}`}
+      ${slim ? (s.note ? `<div class="mc-usual"><span>Note: <b>${esc(s.note)}</b></span></div>` : '') : `<div class="mc-steps">${status}</div>${note}${usualLine(s)}${visitLines(s)}`}
       ${d.open ? '' : `<p class="mc-note">${start.length ? 'No run is on. Your tick starts tonight\'s run for everyone.' : d.S.callout ? 'The last run is over.' : 'No run is on.'}</p>`}
       ${doneBtns ? `<div class="mc-btns">${doneBtns}${moreBtn}</div>` : no ? `<p class="mc-note">${no.title}. ${no.text}</p><div class="mc-btns">${no.btn}</div>` : ''}
       ${slim ? '' : `<div class="mc-small">${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
@@ -946,6 +946,7 @@ function mapCard(d) {
         ticked.map(k => `<button class="mc-dir" data-act="un-ask" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>Undo ${DONE_WORD[k].toLowerCase()}${s.steps[k].again ? ' again' : ''}</button>`).join('')}<button class="mc-dir" data-act="map-route">Directions</button>${split() ? '' : '<button class="mc-dir" data-act="map-all">Show all sites</button>'}</div>`}</div>`;
   }
   geo.cardShown = null;
+  if (err && (!d.open || !d.S)) return `<div class="mc">${err}</div>`; // the list didn't load: say so, even with no run on
   const no = cantTick(d);
   if (no) return `<div class="mc why">${err}<div class="mc-name">${no.title}</div><p class="mc-note">${no.text}</p><div class="mc-btns">${no.btn}</div></div>`;
   if (!d.open) return ''; // no run on: nothing to say, the map and the list are the screen
@@ -1507,6 +1508,7 @@ const ACTS = {
   'tswitch-pick': async el => {
     const t = ui.testTrucks[el.dataset.i];
     try { const me = await rpc('tc_test_switch', { p_device_key: DEVICE, p_truck: t.id }); ++meSeq; ui.me = me; } catch (e) { ui.err = e.message; render(); return; }
+    Object.assign(geo, { sel: null, skip: null, ask: null, unask: null, undo: null, here: null, route: null, fitted: false }); // nothing carries over from the other truck
     ui.snow = { loading: true }; showSnow();
   },
   tpick: el => { ui.tpick = ui.setupTrucks[el.dataset.i]; ui.view = 'tconfirm'; ui.err = ''; render(); },
@@ -1603,6 +1605,12 @@ const ACTS = {
   push: () => turnOnPush(),
 };
 
+// Turned the tablet: lay the snow screen out again and fit the map to its new shape.
+let turned = null;
+matchMedia('(orientation:landscape)').addEventListener('change', () => {
+  clearTimeout(turned);
+  turned = setTimeout(() => { if (ui.view !== 'snow' || !ui.snowMap) return; if (!ui.busy) render(); if (geo.ready) fitMap(mapData(), false); }, 300);
+});
 document.addEventListener('touchstart', () => {}, { passive: true }); // lets iPhone show a button's pressed look
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -6 224 224">
 <defs>
 <linearGradient id="y-top" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#61aa8a"/><stop offset=".5" stop-color="#287151"/><stop offset="1" stop-color="#184d36"/></linearGradient>
 <linearGradient id="y-side" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8bd5b5"/><stop offset=".5" stop-color="#d7f1e6"/><stop offset="1" stop-color="#f7e7dc"/></linearGradient>
@@ -9,9 +9,9 @@
 <linearGradient id="y-snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ceebde"/></linearGradient>
 <linearGradient id="y-spill" gradientUnits="userSpaceOnUse" x1="84" y1="111" x2="62" y2="125"><stop offset="0" stop-color="#ffd36b" stop-opacity=".75"/><stop offset="1" stop-color="#ffd36b" stop-opacity="0"/></linearGradient>
 <linearGradient id="y-tree" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6ab695"/><stop offset="1" stop-color="#19573c"/></linearGradient>
-<filter id="y-sh" x="-25%" y="-25%" width="150%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3"/><feOffset dx="2" dy="4"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="y-bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
-<filter id="y-bs" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>
+<filter id="y-sh" filterUnits="userSpaceOnUse" x="-30" y="-30" width="260" height="260" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3"/><feOffset dx="2" dy="4"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="y-bl" filterUnits="userSpaceOnUse" x="-30" y="-30" width="260" height="260"><feGaussianBlur stdDeviation="5"/></filter>
+<filter id="y-bs" filterUnits="userSpaceOnUse" x="-30" y="-30" width="260" height="260"><feGaussianBlur stdDeviation="2.5"/></filter>
 </defs>
 <ellipse cx="100" cy="186" rx="78" ry="9" fill="#061b12" opacity=".4" filter="url(#y-bl)"/>
 <polygon points="100,62 186,112 100,162 14,112" fill="#b5e9d3" stroke="#b5e9d3" stroke-width="18" stroke-linejoin="round" opacity=".75" filter="url(#y-bl)"/>

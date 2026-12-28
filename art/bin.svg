@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -6 224 224">
 <defs>
 <linearGradient id="b-body" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#bcecd7"/><stop offset=".45" stop-color="#70c5a1"/><stop offset="1" stop-color="#297755"/></linearGradient>
 <linearGradient id="b-rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f8f0"/><stop offset="1" stop-color="#7fd2ae"/></linearGradient>
@@ -7,8 +7,8 @@
 <radialGradient id="b-tyre" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#477d66"/><stop offset="1" stop-color="#102f21"/></radialGradient>
 <radialGradient id="b-hub" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#91ccb3"/></radialGradient>
 <linearGradient id="b-sheen" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff" stop-opacity=".3"/><stop offset=".4" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
-<filter id="b-sh" x="-25%" y="-25%" width="150%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/><feOffset dx="2" dy="5"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="b-bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+<filter id="b-sh" filterUnits="userSpaceOnUse" x="-30" y="-30" width="260" height="260" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/><feOffset dx="2" dy="5"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="b-bl" filterUnits="userSpaceOnUse" x="-30" y="-30" width="260" height="260"><feGaussianBlur stdDeviation="4"/></filter>
 </defs>
 <ellipse cx="102" cy="176" rx="76" ry="8" fill="#061b12" opacity=".4" filter="url(#b-bl)"/>
 <g filter="url(#b-sh)">

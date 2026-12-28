@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -6 224 224">
 <defs>
 <linearGradient id="s-body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d0f2e3"/><stop offset=".45" stop-color="#7fd2ae"/><stop offset="1" stop-color="#328a64"/></linearGradient>
 <linearGradient id="s-frame" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3d916d"/><stop offset="1" stop-color="#1c553c"/></linearGradient>
@@ -10,8 +10,8 @@
 <linearGradient id="s-snow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ceebde"/></linearGradient>
 <path id="s-shape" d="M96 136V84Q96 68 112 68H130Q141 68 146 79L153 98H162Q174 98 174 110V128Q174 136 166 136Z"/>
 <clipPath id="s-clip"><use href="#s-shape"/></clipPath>
-<filter id="s-sh" x="-25%" y="-25%" width="150%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/><feOffset dx="2" dy="5"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="s-bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+<filter id="s-sh" filterUnits="userSpaceOnUse" x="-30" y="-30" width="260" height="260" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="3.5"/><feOffset dx="2" dy="5"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="s-bl" filterUnits="userSpaceOnUse" x="-30" y="-30" width="260" height="260"><feGaussianBlur stdDeviation="4"/></filter>
 </defs>
 <g transform="translate(6 -6)">
 <ellipse cx="96" cy="168" rx="84" ry="8" fill="#061b12" opacity=".4" filter="url(#s-bl)"/>

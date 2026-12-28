@@ -354,7 +354,7 @@ html.night .bigh{background-image:linear-gradient(135deg,#2fd28a,#59cf9c)}
 .clockscene{--jscene-h:clamp(200px,31vh,260px);--jscene-radius:28px;margin:0 -8px -2px;border-radius:28px;box-shadow:0 14px 28px rgba(4,17,11,.34),inset 0 1px 0 rgba(255,255,255,.2)}
 @media (min-width:600px){.clockscene{--jscene-h:260px}}
 html body .clockscene~.hero.ring::after{content:none}
-.fel.art{filter:drop-shadow(0 8px 10px rgba(4,17,11,.3))}
+.fel.art{filter:none}
 .lookpick{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;margin:6px 0 0;color:var(--mute);font-size:16px;font-weight:700}
 .lookpick span{margin-right:2px}
 .lookpick button{min-height:48px;min-width:72px;padding:8px 14px;border:2px solid var(--line);border-radius:999px;background:none;color:var(--mute);font:inherit;font-weight:800}
@@ -536,3 +536,20 @@ html.night .mc-btns .mc-done{background:linear-gradient(180deg,#fff,#d9f2e2);col
 html.night .mc-btns .mc-done:active:not(:disabled){box-shadow:inset 0 3px 7px rgba(10,61,38,.35),0 1px 0 #7fae93}
 .ml-end.ok svg{width:36px;height:36px;padding:7px;border-radius:50%;background:#17a45c;color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 2px 6px rgba(0,0,0,.3)}
 .ml.ok{opacity:1}.ml.ok:not(.lit) .ml-name,.ml.ok:not(.lit) .ml-steps{opacity:.75}
+/* v36: a phone shows the same three as the tablet, stacked: map, card, list. The card stays at the top while the list scrolls. */
+.s.full:not(.split){display:flex}
+.s.full:not(.split) .mapwrap{flex:none;height:max(260px,40vh);height:max(260px,40dvh)}
+.s.full:not(.split) .mp-btns{top:calc(env(safe-area-inset-top) + 10px)}
+.s.full:not(.split) .mp-state{top:calc(env(safe-area-inset-top) + 68px)}
+.s.full:not(.split) .map-top{right:auto}
+.s.full:not(.split) .mc{position:sticky;top:calc(env(safe-area-inset-top) + 6px);flex:none}
+.s.full:not(.split)>.seg{flex:none;margin-top:4px}.s.full:not(.split)>.mapwrap+.seg{margin-top:42px}
+.s.full:not(.split) .mc{align-self:stretch}
+.s.full:not(.split)>.mc-undo{position:fixed;z-index:4;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 126px)}
+.s.full:not(.split) .mc-list{display:flex;flex-direction:column;gap:8px;flex:none;padding:0 0 14px}
+.s.full:not(.split) .foot{position:sticky;bottom:0;margin-top:auto}
+@media (max-height:700px){.s.full:not(.split) .mapwrap{height:max(205px,33vh);height:max(205px,33dvh)}}
+@media (max-height:500px){.s.full:not(.split) .mapwrap{height:70vh;height:70dvh}.s.full:not(.split) .foot{position:relative}.s.full:not(.split)>.mc-undo{bottom:12px}}
+/* The pictures carry their own shadow. A second one from here is cut off in a square on iPhones. */
+.fel.art{filter:none;width:90px;height:90px}
+.mc.why .mc-name{margin-right:0}.mc .mc-note+.mc-btns{margin-top:12px}

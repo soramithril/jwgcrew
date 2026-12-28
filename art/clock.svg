@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -6 224 224">
 <defs>
 <linearGradient id="c-ring" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ecf9f3"/><stop offset=".45" stop-color="#8fd8b8"/><stop offset="1" stop-color="#2d7f5c"/></linearGradient>
 <linearGradient id="c-bevel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#267150"/><stop offset=".6" stop-color="#84cdad"/><stop offset="1" stop-color="#e6f8f0"/></linearGradient>
@@ -6,9 +6,9 @@
 <radialGradient id="c-cap" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff3c4"/><stop offset=".55" stop-color="#ffb648"/><stop offset="1" stop-color="#d6702a"/></radialGradient>
 <linearGradient id="c-hi" gradientUnits="userSpaceOnUse" x1="40" y1="40" x2="130" y2="130"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset=".5" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
 <clipPath id="c-clip"><circle cx="100" cy="104" r="58"/></clipPath>
-<filter id="c-sh" x="-25%" y="-25%" width="150%" height="160%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="4"/><feOffset dx="3" dy="6"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="c-hs" x="-40%" y="-40%" width="180%" height="190%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="1.6"/><feOffset dx="1.5" dy="3"/><feColorMatrix values="0 0 0 0 0.1 0 0 0 0 0.12 0 0 0 0 0.35 0 0 0 0.45 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-<filter id="c-bl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>
+<filter id="c-sh" filterUnits="userSpaceOnUse" x="-30" y="-30" width="260" height="260" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="4"/><feOffset dx="3" dy="6"/><feColorMatrix values="0 0 0 0 0.03 0 0 0 0 0.04 0 0 0 0 0.15 0 0 0 0.5 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="c-hs" filterUnits="userSpaceOnUse" x="-30" y="-30" width="260" height="260" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceAlpha" stdDeviation="1.6"/><feOffset dx="1.5" dy="3"/><feColorMatrix values="0 0 0 0 0.1 0 0 0 0 0.12 0 0 0 0 0.35 0 0 0 0.45 0"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="c-bl" filterUnits="userSpaceOnUse" x="-30" y="-30" width="260" height="260"><feGaussianBlur stdDeviation="4"/></filter>
 </defs>
 <ellipse cx="102" cy="188" rx="56" ry="7" fill="#061b12" opacity=".35" filter="url(#c-bl)"/>
 <g filter="url(#c-sh)">

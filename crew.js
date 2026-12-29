@@ -50,6 +50,7 @@ const sunday = s => addDays(s, -new Date(s + 'T12:00:00Z').getUTCDay());
 const monthDay = s => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
 const dayName = s => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' });
 const dayRange = (a, b) => a === b ? `${dayName(a)} ${monthDay(a)}` : `${dayName(a)} ${monthDay(a)} – ${dayName(b)} ${monthDay(b)}`; // Thu Dec 24 – Sat Dec 26
+const sentAt = d => `${dayName(ymd(d))} ${monthDay(ymd(d))}, ${time(d)}`; // Mon Dec 28, 11:32 am
 const mins = (a, b = Date.now()) => Math.max(0, Math.round((new Date(b) - new Date(a)) / 60000));
 
 // ---------- talking to the database ----------
@@ -1428,7 +1429,8 @@ const SCREENS = {
 
   timeoff: () => {
     const STATUS = { pending: '<span class="pill p-org">Waiting</span>', approved: "<span class=\"pill p-ok\">OK'd</span>", denied: "<span class=\"pill p-bad\">Not OK'd</span>" };
-    const list = ui.me.timeoff.map(t => `<div class="to"><div class="row"><span><b>${dayRange(t.start, t.end)}</b><br>${esc(t.kind_label)}</span>${STATUS[t.status]}</div>${
+    const list = ui.me.timeoff.map(t => `<div class="to"><div class="row"><span><b>${dayRange(t.start, t.end)}</b><br>${esc(t.kind_label)}</span>${STATUS[t.status]}</div>
+      <p class="muted">Sent ${sentAt(t.created_at)}</p>${
       t.note ? `<p class="muted">${esc(t.note)}</p>` : ''}${t.decision_note ? `<p class="muted">Office: ${esc(t.decision_note)}</p>` : ''}${
       t.status !== 'pending' ? '' : ui.toAsk !== String(t.id) ? `<button class="btn ghost sm" data-act="to-ask" data-id="${esc(t.id)}">Cancel this request</button>`
       : `<div class="to-sure" role="alert"><b>Are you sure you want to cancel this request?</b><div><button class="btn red sm" data-act="to-cancel" data-id="${esc(t.id)}">Yes, cancel it</button><button class="btn ghost sm" data-act="to-keep">No, keep it</button></div></div>`}</div>`).join('');
@@ -1439,7 +1441,7 @@ const SCREENS = {
 
   'timeoff-new': () => {
     const t = ui.to;
-    return hero('envelope-list', 'slate', 'Time off', 'Ask for time off', 'The office gets it right away.') + `
+    return hero('envelope-list', 'slate', 'Time off', 'Ask for time off', 'The office gets it right away, with the day and time you sent it.') + `
       <div class="card">
         <label class="fl">First day<input type="date" id="to-start" value="${t.start}" min="${ymd(Date.now())}"></label>
         <label class="fl">Last day<input type="date" id="to-end" value="${t.end}" min="${t.start}"></label>

@@ -7,9 +7,9 @@ const SHELL = [
   './', 'index.html', 'crew.css', 'look3d.css', 'scene.css', 'crew.js', 'scene.js', 'route.js', 'roads.json', 'config.js', 'manifest.webmanifest',
   'art/yard.svg', 'art/plow.svg', 'art/salt.svg', 'art/tractor.svg', 'art/clock.svg', 'art/calendar.svg', 'art/pin.svg', 'art/check.svg', 'art/snow.svg', 'art/bin.svg',
   'icons/icon-192.png', 'icons/apple-touch-icon.png',
-  'fellows/shop.webp', 'fellows/gauge.webp', 'fellows/wheel.webp', 'fellows/pin.webp', 'fellows/envelope-list.webp',
-  'fellows/envelope-wave.webp', 'fellows/computer.webp', 'fellows/sticker.webp', 'fellows/yard-gate.webp',
-  'fellows/bay-door.webp', 'fellows/clock-checks-watch.webp', 'fellows/jwg-truck.webp', 'fellows/snowball.webp', 'fellows/salt.webp',
+  'fellows/gauge.webp', 'fellows/wheel.webp', 'fellows/envelope-list.webp',
+  'fellows/envelope-wave.webp', 'fellows/computer.webp', 'fellows/sticker.webp', 'fellows/toolbox.webp',
+  'fellows/clock-checks-watch.webp', 'fellows/jwg-truck.webp', 'fellows/snowball.webp', 'fellows/salt.webp',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.1/dist/umd/supabase.js',
 ].map(p => new URL(p, self.registration.scope).href);
 

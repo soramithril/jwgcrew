@@ -1132,9 +1132,11 @@ const seasonNow = () => seasonPick() || seasonAuto();
 const timeoffView = () => ui.view.startsWith('timeoff') ? 'calendar' : '';
 const ART = { shop: 'yard', 'bay-door': 'yard', truck: 'yard', 'jwg-truck': 'plow', wheel: 'plow', gauge: 'clock', pin: 'pin', sticker: 'check', 'clock-checks-watch': 'check',
   snowball: 'snow', salt: 'salt', 'envelope-wave': timeoffView, 'envelope-list': timeoffView, computer: '', 'yard-gate': '' };
+// Spots where the cartoon goes by another name: the shop and pin guys are retired, and the truck here is JWG's.
+const TOON = { shop: 'jwg-truck', pin: 'jwg-truck', truck: 'jwg-truck', 'bay-door': 'clock-checks-watch', 'yard-gate': 'toolbox' };
 const fel = (name, cls = '') => {
   const look = lookNow(); if (look === '1') return '';
-  if (look === 'toon') return `<img class="fel ${cls}" src="fellows/${name}.webp" alt="">`;
+  if (look === 'toon') return `<img class="fel ${cls}" src="fellows/${TOON[name] || name}.webp" alt="">`;
   const a = typeof ART[name] === 'function' ? ART[name]() : ART[name];
   return a ? `<img class="fel art ${cls}" src="art/${a}.svg" alt="">` : '';
 };

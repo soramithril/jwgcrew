@@ -97,6 +97,7 @@ async function loadMe() {
   }
   if (n !== meSeq) return;
   ui.me = me;
+  if (me.status === 'active' && !tablet()) sendSeen();
   const s = ui.me.status, setup = ['loading', 'code', 'names', 'confirm', 'tablet', 'tconfirm', 'pending', 'revoked'];
   if (s === 'none') { if (!setup.slice(1, 6).includes(ui.view)) showCode(); return; }
   if (s === 'pending' && !setup.slice(1, 6).includes(ui.view)) { ui.view = 'pending'; pollTimer = setTimeout(loadMe, 10000); }
@@ -1216,6 +1217,72 @@ const calloutCard = () => {
   const c = ui.me.callout;
   return c ? `<div class="card good"><h3>${CALLOUT[c.kind]} · come in for ${dayTime(c.starts_at)}</h3>${c.note ? `<p>${esc(c.note)}</p>` : ''}</div>` : '';
 };
+// ---------- tomorrow's start and notes from the office (019) ----------
+// The card stays on the Clock screen. The pop-up says the same thing once, by itself, so nobody has to go looking for it.
+const dayWord = d => d === ymd(Date.now()) ? 'Today' : d === addDays(ymd(Date.now()), 1) ? 'Tomorrow' : dayLong(d);
+const dayLong = d => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long' });
+const nextText = n => n.status === 'work' ? hm(n.start) : n.status === 'unset' ? 'No start time yet' : n.label && n.label !== 'Day off' ? esc(n.label) : "You're off";
+const nextSub = n => n.status === 'work' ? 'Clock in at the shop.' : n.status === 'unset' ? 'The office will let you know.' : n.back ? `Back ${dayLong(n.back.date)}, ${monthDay(n.back.date)} at ${hm(n.back.start)}` : '';
+const noteRows = (l, from = 'From the office · ') => l.map(n => `<div class="nx-note"><small>${from}${dayTime(n.at)}</small><p>${esc(n.text)}</p></div>`).join('');
+// From noon on, tomorrow's start also sits right under the ring, so it shows without scrolling.
+const ringNext = () => { const n = ui.me.next; return n.status === 'work' && dayWord(n.date) === 'Tomorrow' && Number(fHm.format(new Date()).slice(0, 2)) >= 12 ? `<b class="nx-ring">Tomorrow: ${hm(n.start)}</b>` : ''; };
+const nextCard = () => {
+  const n = ui.me.next, notes = ui.me.notes;
+  // Today's own start is already on this screen. Office people aren't on the crew schedule, so "no start time yet" means nothing to them.
+  const day = dayWord(n.date) !== 'Today' && !(n.status === 'unset' && office());
+  if (!day && !notes.length) return '';
+  return `<div class="card nx">${day ? `<div class="nx-day${n.status === 'work' ? '' : ' nx-off'}"><span class="nx-ic">${n.status === 'work' ? ICON.clock : ICON.cal}</span><div><small>Tomorrow, ${dayName(n.date)} ${monthDay(n.date)}</small><b>${nextText(n)}</b>${
+    n.status === 'work' ? '' : `<span class="muted">${nextSub(n)}</span>`}</div></div>` : ''}${noteRows(notes)}</div>`;
+};
+
+const store = (k, v) => v === undefined ? JSON.parse(localStorage.getItem('jwgcrew.' + k) || 'null') : localStorage.setItem('jwgcrew.' + k, JSON.stringify(v));
+// Notes closed on this phone that the office hasn't heard about yet (no signal at the time) go again on the next load.
+function sendSeen() {
+  const mine = store('notesSeen') || [], late = ui.me.notes.filter(n => !n.seen && mine.includes(n.id)).map(n => n.id);
+  if (late.length) rpc('tc_notes_seen', { p_device_key: DEVICE, p_ids: late }).then(() => ui.me.notes.forEach(n => { if (late.includes(n.id)) n.seen = true; }), () => {});
+}
+// What the pop-up would say right now, or null. Each thing pops up once: a note, a start time (again if it changes), and "still on the clock?".
+function popNow() {
+  const me = ui.me;
+  if (!me || me.status !== 'active' || tablet() || ui.busy || ui.err || !['home', 'done'].includes(ui.view)) return null;
+  const mine = store('notesSeen') || [], notes = me.notes.filter(n => !n.seen && !mine.includes(n.id));
+  const s = me.still_on;
+  if (s && ui.view === 'home' && store('stillSeen') !== s.in_id + s.level) return { still: s, notes };
+  const n = me.next, told = store('nextSeen'), changed = !!told && told.date === n.date && told.what !== n.status + n.start;
+  // After they clock out, or from noon on when they open the app. A change shows at any hour.
+  const day = me.state === 'off' && (n.status !== 'unset' || changed) && (changed || ((!told || told.date !== n.date) && (ui.view === 'done' || Number(fHm.format(new Date()).slice(0, 2)) >= 12)));
+  return day || notes.length ? { next: day ? n : null, changed, was: changed ? told.text : '', notes } : null;
+}
+let popTimer = null, popUp = null;
+function checkPop() {
+  if (popUp || popTimer || !popNow()) return;
+  popTimer = setTimeout(() => { popTimer = null; const p = popNow(); if (p && !popUp) openPop(p); }, ui.view === 'done' ? 2200 : 500); // the finished shift gets its moment first
+}
+function openPop(p) {
+  popUp = p;
+  const s = p.still, n = p.next;
+  const body = s ? `${fel('gauge')}<small>Since ${dayTime(s.since)}</small><h2 id="pop-t">Still on the clock?</h2>
+      <p>${s.level === 'truck' ? `Your vehicle got back to the yard at ${dayTime(s.back)}.` : `You've been clocked in for ${dur(Date.now() - new Date(s.since)).replace(/ \d+m$/, '')}.`} If you forgot to clock out, do it now. The office can fix the time.</p>`
+    : n ? `${fel('gauge')}<small>${dayWord(n.date)}, ${dayName(n.date)} ${monthDay(n.date)}</small>${p.changed ? '<span class="pop-new">Changed</span>' : ''}<h2 id="pop-t" class="big">${nextText(n)}</h2>${
+        p.changed ? `<p>It was ${esc(p.was)}.${n.status === 'unset' ? ' ' + nextSub(n) : ''}</p>` : nextSub(n) ? `<p>${nextSub(n)}</p>` : ''}`
+    : `${fel('envelope-list')}<h2 id="pop-t">Note from the office</h2>`;
+  const el = document.createElement('div');
+  el.id = 'pop'; el.className = 'pop';
+  el.innerHTML = `<div class="pop-in" role="dialog" aria-modal="true" aria-labelledby="pop-t">${body}${s || n ? noteRows(p.notes) : noteRows(p.notes, '')}
+    <div class="pop-b">${s ? btn('pop-out', 'Clock out', 'red') + btn('pop-ok', "I'm still working", 'ghost') : btn('pop-ok', 'OK')}</div></div>`;
+  document.body.append(el);
+  document.getElementById('app').inert = true;
+  shownAt = Date.now(); // a tap already on its way can't close it
+  el.querySelector('.btn').focus({ preventScroll: true });
+}
+function closePop() {
+  const p = popUp; if (!p) return;
+  if (p.still) store('stillSeen', p.still.in_id + p.still.level);
+  if (p.next) store('nextSeen', { date: p.next.date, what: p.next.status + p.next.start, text: nextText(p.next) });
+  if (p.notes.length) { store('notesSeen', [...(store('notesSeen') || []), ...p.notes.map(n => n.id)].slice(-50)); sendSeen(); }
+  popUp = null; document.getElementById('pop').remove(); document.getElementById('app').inert = false;
+  render();
+}
 // "Get reminders" card. Gone once it's on; if the phone said no, one line on how to turn it on.
 const pushCard = () => {
   if (!PUSH) return '';
@@ -1224,7 +1291,7 @@ const pushCard = () => {
     ? '<b>Notifications</b>, <b>JWG Crew</b>, <b>Allow Notifications</b>.'
     : '<b>Apps</b>, <b>JWG Crew</b> (or Chrome), <b>Notifications</b>.'}</p>`;
   if (p === 'granted' && localStorage.getItem('jwgcrew.push') === 'on') return '';
-  return `<div class="card"><h3>Get reminders on this phone</h3><p class="muted" style="margin:0 0 12px">Like "Still on the clock?", call-outs, and the office's answer on time off.</p>${btn('push', 'Turn on reminders', 'sm')}</div>`;
+  return `<div class="card"><h3>Get reminders on this phone</h3><p class="muted" style="margin:0 0 12px">Like what time you start tomorrow, "Still on the clock?", call-outs, and notes from the office.</p>${btn('push', 'Turn on reminders', 'sm')}</div>`;
 };
 // What the app keeps, in plain words. Shown before a phone is set up.
 const KEEPS = `<div class="card"><h3>What this app keeps</h3><ul class="keeps">
@@ -1307,7 +1374,7 @@ const SCREENS = {
       const since = new Date(me.shift.clock_in);
       const t = me.today, worked = now - since - me.shift.break_min * 60000;
       const len = t && t.end ? ((Number(t.end.slice(0, 2)) * 60 + Number(t.end.slice(3, 5)) - Number(t.start.slice(0, 2)) * 60 - Number(t.start.slice(3, 5)) + 1440) % 1440) * 60000 : 8 * 3600000;
-      return sceneTop() + ringHero({ name: 'wheel', tone: 'green', kick: 'On the clock', ms: worked, sub: `Since ${dayTime(since)}`, frac: worked / len, live: true, note: 'Lunch is paid' }) + noteCard + `
+      return sceneTop() + ringHero({ name: 'wheel', tone: 'green', kick: 'On the clock', ms: worked, sub: `Since ${dayTime(since)}`, frac: worked / len, live: true, note: ringNext() || 'Lunch is paid' }) + noteCard + nextCard() + `
         <div class="card">${shiftRow(me.today)}${row(office() && !me.shift.truck ? 'Working in' : 'Vehicle', esc(truckName()))}${row('This week so far', hrs(me.week_hours))}
           ${me.shift.truck_back ? `<p class="muted">Vehicle back in the yard at ${dayTime(me.shift.truck_back)}</p>` : ''}</div>
         ${!locked() ? btn('switch-truck', 'Switch vehicle', 'ghost sm') : nowIn() === locked().id ? '' : btn('truck-lock', `Switch to ${esc(locked().name)}`, 'ghost sm')}
@@ -1326,13 +1393,13 @@ const SCREENS = {
     if (t && now < opens && !me.callout) { // a call-out opens the clock, so no early stop then
       const [h, m] = t.start.split(':').map(Number), [oh, om] = fHm.format(opens).split(':').map(Number);
       const early = ((h * 60 + m) - (oh * 60 + om) + 1440) % 1440; // a midnight start opens the evening before
-      return sceneTop() + ringHero({ name: 'gauge', tone: 'slate', kick: `${greet()}, ${esc(first())}`, big: `Opens ${time(opens)}`, sub: `Shift starts ${hm(t.start)}`, note: `You can clock in ${early} minutes before your shift.` }) + noteCard + `
+      return sceneTop() + ringHero({ name: 'gauge', tone: 'slate', kick: `${greet()}, ${esc(first())}`, big: `Opens ${time(opens)}`, sub: `Shift starts ${hm(t.start)}`, note: `You can clock in ${early} minutes before your shift.` }) + noteCard + nextCard() + `
         <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
         ${installCard()}${pushCard()}${SP()}${foot(btn('', `Opens at ${time(opens)}`, 'off', true), 'clock')}`;
     }
     const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'truck';
     return sceneTop() + ringHero({ name: look, tone: 'green', kick: `${greet()}, ${esc(first())}`, big: 'Ready', sub: t ? `Shift starts ${hm(t.start)}` : 'when you are',
-      note: t || c || office() ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in." }) + noteCard + calloutCard() + `
+      note: (!c && ringNext()) || (t || c || office() ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in.") }) + noteCard + calloutCard() + nextCard() + `
       <div class="card">${shiftRow(t)}${locked() ? row(office() ? 'Working in' : 'Your vehicle', esc(locked().name)) : ''}${row('This week so far', hrs(me.week_hours))}</div>
       ${punches}${installCard()}${pushCard()}${lookBtn()}${SP()}${foot(btn('clock_in', 'Clock in'), 'clock')}`;
   },
@@ -1403,6 +1470,7 @@ const SCREENS = {
       ${d.hours == null ? '' : `<div class="bigh" data-count="${Math.round(d.hours * 60)}">${hrs(d.hours)}</div><div class="sub">on the clock</div>`}${fel('clock-checks-watch', 'corner')}</div>
       <div class="card">${row('Clocked in', fDay.format(new Date(d.in)) + ' ' + time(d.in))}${row('Lunch', 'paid')}${row('Clocked out', fDay.format(new Date(d.out)) + ' ' + time(d.out))}
         ${row('Counts on', fDayLong.format(new Date(d.in)))}${d.hours == null ? '' : row('This shift', hrs(d.hours))}</div>
+      ${nextCard()}
       <p class="muted">Something look wrong? Tell the office and they can fix it.</p>
       ${SP()}${foot('', 'clock')}`;
   },
@@ -1511,6 +1579,7 @@ function paint() {
   lastMsg = msg;
   if (ui.view === 'snow' && ui.snowMap) placeMap();
   keepAwake();
+  checkPop();
 }
 
 // ---------- taps ----------
@@ -1627,6 +1696,8 @@ const ACTS = {
   'to-keep': () => { ui.toAsk = null; render(); },
   'to-cancel': el => { if (Date.now() - toAt > 500) cancelTimeoff(el.dataset.id); }, // a double tap on Cancel can't also press Yes
   push: () => turnOnPush(),
+  'pop-ok': () => closePop(),
+  'pop-out': () => { closePop(); startPunch('clock_out'); },
 };
 
 // Turned the tablet: lay the snow screen out again and fit the map to its new shape.

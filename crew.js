@@ -1391,17 +1391,10 @@ const SCREENS = {
         ${btn('clock_out', 'Clock out', 'red sm')}
         ${SP()}${foot(btn('break_end', 'End break, back to work'), 'clock')}`;
     }
-    const t = me.today, opens = t && new Date(t.opens_at);
-    if (t && now < opens && !me.callout) { // a call-out opens the clock, so no early stop then
-      const [h, m] = t.start.split(':').map(Number), [oh, om] = fHm.format(opens).split(':').map(Number);
-      const early = ((h * 60 + m) - (oh * 60 + om) + 1440) % 1440; // a midnight start opens the evening before
-      return sceneTop() + ringHero({ name: 'gauge', tone: 'slate', kick: `${greet()}, ${esc(first())}`, big: `Opens ${time(opens)}`, sub: `Shift starts ${hm(t.start)}`, note: `You can clock in ${early} minutes before your shift.` }) + noteCard + nextCard() + `
-        <div class="card">${row("Today's shift", shiftText(t))}${row('This week so far', hrs(me.week_hours))}</div>
-        ${installCard()}${pushCard()}${SP()}${foot(btn('', `Opens at ${time(opens)}`, 'off', true), 'clock')}`;
-    }
+    const t = me.today, early = t && !office() && now < new Date(t.opens_at); // early is noted for the office, never stopped
     const c = me.callout, look = c && c.kind === 'snow' ? 'snowball' : c && c.kind === 'salt' ? 'salt' : 'truck';
     return sceneTop() + ringHero({ name: look, tone: 'green', kick: `${greet()}, ${esc(first())}`, big: 'Ready', sub: t ? `Shift starts ${hm(t.start)}` : 'when you are',
-      note: (!c && ringNext()) || (t || c || office() ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in.") }) + noteCard + calloutCard() + nextCard() + `
+      note: (!c && early && 'Called in early? Go ahead and clock in.') || (!c && ringNext()) || (t || c || office() ? 'Clock-in only counts at the shop.' : "You're not on the schedule today. You can still clock in.") }) + noteCard + calloutCard() + nextCard() + `
       <div class="card">${shiftRow(t)}${locked() ? row(office() ? 'Working in' : 'Your vehicle', esc(locked().name)) : ''}${row('This week so far', hrs(me.week_hours))}</div>
       ${punches}${installCard()}${pushCard()}${lookBtn()}${SP()}${foot(btn('clock_in', 'Clock in'), 'clock')}`;
   },

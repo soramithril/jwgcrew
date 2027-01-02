@@ -1888,9 +1888,14 @@ setInterval(() => {
   if (ui.view !== 'snow' || !ui.snowMap || document.visibilityState !== 'visible' || ui.busy) return;
   if ((ui.live && ui.live.live) || Date.now() - geo.got >= 115000) loadLive();
 }, 30000);
-// A tablet left on the map all night never "comes back to the app", so it looks for a new version every hour as well.
+// Nobody has to close and reopen for an update: an app that is open looks for a new version every minute (one tiny file) and loads it by itself.
 const checkUpdate = () => { if (!IOS || STANDALONE || LINK) navigator.serviceWorker.getRegistration().then(r => r && r.update()); };
-setInterval(checkUpdate, 3600000);
+setInterval(() => { if (document.visibilityState === 'visible') checkUpdate(); }, 60000);
+// It waits for a quiet moment: nothing being saved, no question on the card, and no touch for 10 seconds.
+let touchedAt = 0;
+document.addEventListener('pointerdown', () => { touchedAt = Date.now(); }, { passive: true, capture: true });
+const quietNow = () => !ui.busy && (RESTING.includes(ui.view) || (!!LINK && ui.view === 'tswitch')) && !geo.ask && !geo.skip && !geo.unask && Date.now() - touchedAt > 10000;
+setInterval(() => { if (ui.reloadDue && quietNow()) location.reload(); }, 3000);
 document.addEventListener('visibilitychange', () => {
   keepAwake();
   if (document.visibilityState !== 'visible' || ui.busy) return;
@@ -1911,10 +1916,10 @@ if (OLD_PHONE) {
   ui.view = 'install'; render();
 } else {
   // A new version takes over: reload into it, unless they're in the middle of something (then on the next return to the app).
-  const hadWorker = !!navigator.serviceWorker.controller;
+  let hadWorker = !!navigator.serviceWorker.controller; // the very first one is this same version, so that one is no update
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (hadWorker) ui.reloadDue = true;
-    if (ui.reloadDue && !ui.busy && RESTING.includes(ui.view)) location.reload();
+    hadWorker = true;
   });
   navigator.serviceWorker.register('sw.js');
   render();

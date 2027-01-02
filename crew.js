@@ -70,6 +70,9 @@ const tablet = () => !!(ui.me && ui.me.truck);
 // A truck tablet, or any wide screen held sideways, shows one screen: the map with the list of sites beside it. A phone stacks the same three: map, card, list.
 const WIDE = matchMedia('(min-width:900px) and (orientation:landscape) and (min-height:600px)');
 const split = () => tablet() || WIDE.matches;
+// A phone held sideways (worn on the chest, or in a dash mount): the map on the left, what to do next on the right.
+const LAND = matchMedia('(orientation:landscape) and (max-height:520px)');
+const land = () => !tablet() && LAND.matches;
 // Night colours from 5 pm to 7 am, so the screen doesn't glare in a dark cab.
 // While testing, Day or Night can be picked by hand (Clock screen, and Switch truck on the test tablet).
 const lightPick = () => { const v = localStorage.getItem('jwgcrew.light'); return v === 'day' || v === 'night' ? v : ''; };
@@ -564,7 +567,7 @@ async function keepAwake() {
 async function showMap(on) {
   ui.snowMap = on; ui.err = ''; geo.sel = null; geo.route = null; render();
   if (!on) return;
-  if (window.JWGRoute) JWGRoute.load().catch(() => {}); // the road map for Directions, ready before the first tap
+  if (window.JWGRoute) JWGRoute.load().then(() => { if (ui.view === 'snow' && ui.snowMap && !ui.busy) render(); }).catch(() => {}); // the road map, for the recommended route and Directions
   try { await loadMapLib(); await loadLive(); } catch (e) { ui.err = e.message; render(); }
 }
 
@@ -579,7 +582,8 @@ function track() {
   for (const x of d.sites) { const m = metres(p, x.ll); if (m <= HERE_M && (!best || m < best.m)) best = { x, m }; }
   if (was && (best ? best.x.s.id !== was.id : metres(p, was.ll) > GONE_M)) {
     const x = d.sites.find(q => q.s.id === was.id);
-    if (x && x.left.length) { geo.ask = { id: was.id, step: x.left[0], until: Date.now() + 15 * 60000 }; geo.skip = null; ding('low'); }
+    if (x && x.left.length) { geo.gone = { ...geo.gone, [was.id]: Date.now() }; geo.ask = { id: was.id, step: x.left[0], until: Date.now() + 15 * 60000 }; geo.skip = null; ding('low'); }
+    if (geo.sel && geo.sel.site === was.id) geo.sel = null; // the card moves on to your next stop
     geo.here = null;
   }
   const slow = !d.me.t.driving || (d.me.t.speed || 0) < 15; // driving past a site is not arriving
@@ -622,9 +626,54 @@ function mapData() {
   return { L, S, open, mine, sites, trucks, me, own, ownAny, saltWaits, leftCount: sites.filter(x => x.left.length).length };
 }
 
-// The site the card shows: the one you tapped, or else the closest one that still needs you.
+// The recommended route: every site ready for you, in the order that is the least driving, from where your truck is now.
+// Worked out on the phone with the Barrie roads it already has. It is worked out again when a site is done or a new one is ready.
+// A site you just drove away from is off the route (GPS may take 5 minutes to say it's done); "Not yet" puts it back.
+function planFor(d) {
+  if (!d.open || !d.mine.length || !window.JWGRoute || !JWGRoute.ready) return null;
+  const gone = id => geo.gone && Date.now() - geo.gone[id] < 15 * 60000;
+  const all = (d.own.length ? d.own : d.sites).filter(x => x.left.length && !x.wait && !gone(x.s.id));
+  const key = all.map(x => x.s.id).sort().join();
+  if (!all.length) return (geo.plan = null);
+  if (!geo.plan || geo.plan.key !== key) {
+    const start = routeFrom(d), pts = all.map(x => x.ll), far = (t, m) => t == null ? m / 400 : t; // no road found: as the crow flies, slowly
+    const first = JWGRoute.times(start, pts).map((t, i) => far(t, metres(start, pts[i])));
+    const T = pts.map(p => JWGRoute.times(p, pts).map((t, i) => far(t, metres(p, pts[i]))));
+    const best = bestOrder(first, T), legs = best.slice(1).map((n, i) => JWGRoute.route(pts[best[i]], pts[n]));
+    geo.plan = { key, ids: best.map(i => all[i].s.id), legs, metres: legs.reduce((a, l) => a + (l ? l.metres : 0), 0), minutes: legs.reduce((a, l) => a + (l ? l.minutes : 0), 0), leg: null };
+  }
+  const pl = geo.plan, c = d.sites.find(x => x.s.id === pl.ids[0]);
+  if (!pl.leg || metres(pl.leg.from, routeFrom(d)) > 40) pl.leg = findRoute(d, c);
+  return pl;
+}
+// The least driving through them all, ending anywhere: take the closest next, from several starts, then keep moving stops around while that saves time.
+function bestOrder(first, T) {
+  const n = first.length, cost = o => o.reduce((a, x, i) => a + (i ? T[o[i - 1]][x] : first[x]), 0);
+  let win = null, low = Infinity;
+  for (const s0 of first.map((t, i) => i).sort((a, b) => first[a] - first[b]).slice(0, 6)) {
+    let o = [s0];
+    while (o.length < n) { const at = o[o.length - 1]; let nx = -1; for (let i = 0; i < n; i++) if (!o.includes(i) && (nx < 0 || T[at][i] < T[at][nx])) nx = i; o.push(nx); }
+    let c = cost(o), better = true;
+    while (better) {
+      better = false;
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+        const cut = o.slice(i, j + 1), rest = [...o.slice(0, i), ...o.slice(j + 1)];
+        const tries = [[...o.slice(0, i), ...cut.slice().reverse(), ...o.slice(j + 1)]]; // turn a stretch around
+        if (j === i + 1) for (let k = 0; k < n; k++) { const one = o.filter((_, q) => q !== i); one.splice(k, 0, o[i]); tries.push(one); } // move one stop
+        if (j - i < 3) for (let k = 0; k <= rest.length; k++) tries.push([...rest.slice(0, k), ...cut, ...rest.slice(k)]); // move two or three together
+        for (const t of tries) { const q = cost(t); if (q < c - 1e-6) { o = t; c = q; better = true; } }
+      }
+    }
+    if (c < low) { low = c; win = o; }
+  }
+  return win;
+}
+
+// The site the card shows: the one you tapped, or else the first stop on your route (the closest one until the roads have loaded).
 function cardSite(d) {
   if (geo.sel && geo.sel.site) return d.sites.find(x => x.s.id === geo.sel.site) || null;
+  const pl = planFor(d);
+  if (pl) return { ...d.sites.find(x => x.s.id === pl.ids[0]), next: true };
   if (!d.me || !d.leftCount) return null;
   let best = null;
   const pool = (d.own.length ? d.own : d.sites).filter(x => x.left.length), ready = pool.filter(x => !x.wait);
@@ -649,8 +698,9 @@ function pinOf(d, s) {
 }
 function geojson(d) {
   const f = (ll, p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll[1], ll[0]] }, properties: p });
-  const sites = d.sites.map(x => { const p = pinOf(d, x.s); return f(x.ll, { id: x.s.id, name: x.s.name, pin: p ? `pin-${p.k}${p.gps ? '-gps' : ''}` : 'pin-none',
-    step: p ? p.k : 'none', word: p ? PIN[p.k][2] : 'Not yet', sort: p ? p.k === 'plow' ? 3 : 2 : 1 }); });
+  const pl = planFor(d);
+  const sites = d.sites.map(x => { const p = pinOf(d, x.s), n = pl ? pl.ids.indexOf(x.s.id) + 1 : 0; return f(x.ll, { n: n ? String(n) : '', id: x.s.id, name: x.s.name, pin: p ? `pin-${p.k}${p.gps ? '-gps' : ''}` : 'pin-none',
+    step: p ? p.k : 'none', word: p ? PIN[p.k][2] : 'Not yet', sort: p ? p.k === 'plow' ? 50 - n : 2 : 1 }); });
   // A bubble opens toward the middle of the map, so it doesn't run off the edge or under the buttons.
   const side = x => geo.map && geo.map.project([x.t.lng, x.t.lat]).x > geo.map.getContainer().clientWidth * .5 ? 'left' : 'right';
   const trucks = d.trucks.map(x => f([x.t.lat, x.t.lng], {
@@ -684,7 +734,7 @@ async function buildLayers() {
   const N = geo.night, m = geo.map, bold = ['Noto Sans Bold'], d = geojson(mapData());
   const halo = N ? '#0f1d17' : '#fff', ring = N ? '#0f1d17' : '#fff';
   const pics = { 'jwg-plow': await svgImage(64, 64, VEHICLE.plow('#f59e0b')), 'jwg-salt': await svgImage(64, 64, VEHICLE.salt('#3b82f6')), 'jwg-walk': await svgImage(64, 64, VEHICLE.walk('#8b5cf6')),
-    'jwg-other': await svgImage(64, 64, VEHICLE.walk(N ? '#7d9b8e' : '#466357')), 'jwg-me': await svgImage(64, 64, ME_SVG), 'pin-none': await svgImage(72, 72, `<circle cx="36" cy="36" r="17" fill="${N ? '#1f3a2e' : '#fff'}" stroke="${N ? '#b9c9c1' : '#55635c'}" stroke-width="6"/>`) };
+    'jwg-other': await svgImage(64, 64, VEHICLE.walk(N ? '#7d9b8e' : '#466357')), 'jwg-me': await svgImage(64, 64, ME_SVG), 'pin-n': await svgImage(44, 44, '<circle cx="22" cy="22" r="20" fill="#fff" stroke="#0b1512" stroke-width="3"/>'), 'pin-none': await svgImage(72, 72, `<circle cx="36" cy="36" r="17" fill="${N ? '#1f3a2e' : '#fff'}" stroke="${N ? '#b9c9c1' : '#55635c'}" stroke-width="6"/>`) };
   for (const k in PIN) for (const gps of [false, true]) pics[`pin-${k}${gps ? '-gps' : ''}`] = await svgImage(72, 72, `<circle cx="36" cy="36" r="33" fill="${PIN[k][1]}"/><circle cx="36" cy="36" r="29" fill="none" stroke="#fff" stroke-width="5"${gps ? ' stroke-dasharray="11 7.2"' : ''}/>
     <text x="36" y="49.500" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="37" fill="#fff">${PIN[k][0]}</text>`);
   if (geo.ready || m !== geo.map || m.getSource('sites')) return; // built already, or the map was swapped while the pictures loaded
@@ -696,7 +746,9 @@ async function buildLayers() {
   m.addSource('trucks', { type: 'geojson', data: d.trucks });
   // The Directions line: under every pin, bright and thick, with a dark edge so it reads on any street colour.
   m.addSource('route', { type: 'geojson', data: routeGeo(null) });
+  m.addSource('plan', { type: 'geojson', data: planGeo(null) });
   const rl = { 'line-cap': 'round', 'line-join': 'round' }, rw = k => ['interpolate', ['linear'], ['zoom'], 10, 4 * k, 15, 8 * k, 18, 13 * k];
+  m.addLayer({ id: 'plan', type: 'line', source: 'plan', layout: rl, paint: { 'line-color': N ? '#4fd8ff' : '#1667d9', 'line-width': rw(.55), 'line-opacity': .6 } }); // the stops after the next one
   m.addLayer({ id: 'route-case', type: 'line', source: 'route', layout: rl, paint: { 'line-color': N ? '#02060f' : '#0b2a66', 'line-width': rw(1.7) } });
   m.addLayer({ id: 'route', type: 'line', source: 'route', layout: rl, paint: { 'line-color': N ? '#4fd8ff' : '#2f9bff', 'line-width': rw(1) } });
   const big = innerWidth >= 700; // truck tablets: bigger labels
@@ -712,12 +764,15 @@ async function buildLayers() {
     m.setPaintProperty('site-sel', 'circle-radius', 12 + k * 26); m.setPaintProperty('site-sel', 'circle-opacity', .5 * (1 - k));
   })();
   m.addLayer({ id: 'site', type: 'symbol', source: 'sites', layout: { 'icon-image': ['get', 'pin'], 'icon-size': z(big ? .9 : .72, big ? 1.35 : 1.15),
-    'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['get', 'sort'] } });
+    'icon-allow-overlap': true, 'symbol-sort-key': ['get', 'sort'] } });
+  // Its number on your route, on the corner of the pin.
+  m.addLayer({ id: 'site-n', type: 'symbol', source: 'sites', filter: ['!=', ['get', 'n'], ''], layout: { 'icon-image': 'pin-n', 'icon-size': big ? 1.15 : .9, 'icon-offset': [17, -17], 'text-field': ['get', 'n'], 'text-font': bold, 'text-size': big ? 17 : 13,
+    'text-offset': big ? [1.15, -1.15] : [1.18, -1.18], 'icon-allow-overlap': true, 'text-allow-overlap': true, 'symbol-sort-key': ['get', 'sort'] }, paint: { 'text-color': '#0b1512' } });
   // Sites go by the names the crew knows them by (the codes are only the list's index), with what happened there under it.
   m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites', filter: ['any', ['!=', ['get', 'step'], 'none'], ['>=', ['zoom'], 12.5]],
     layout: { 'text-field': ['format', ['get', 'name'], {}, '\n', {}, ['get', 'word'], { 'font-scale': .95, 'text-color': ['match', ['get', 'step'], 'plow', N ? '#ffb368' : '#b45309', 'salt', N ? '#8fbcff' : '#1550c0', 'walk', N ? '#c9b3ff' : '#6425d0', N ? '#b9c6be' : '#55635c'] }],
-      'text-font': bold, 'text-size': big ? 20 : 15, 'text-anchor': 'top', 'text-offset': [0, 1.35], 'text-max-width': 10, 'text-optional': true, 'symbol-sort-key': ['-', 0, ['get', 'sort']] },
-    paint: { 'text-color': N ? '#fff' : '#14241c', 'text-halo-color': halo, 'text-halo-width': 2 } });
+      'text-font': bold, 'text-size': big ? 20 : 15, 'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 1.5, 'text-justify': 'auto', 'text-max-width': 10, 'symbol-sort-key': ['-', 0, ['get', 'sort']] },
+    paint: { 'text-color': N ? '#fff' : '#14241c', 'text-halo-color': halo, 'text-halo-width': 2 } }, 'site'); // under the pins, so a name never covers a pin or its number
   m.addLayer({ id: 'truck-me-ring', type: 'circle', source: 'trucks', filter: ['==', ['get', 'me'], true],
     paint: { 'circle-radius': 24, 'circle-color': C.me, 'circle-opacity': .18 } });
   m.addLayer({ id: 'truck', type: 'circle', source: 'trucks', filter: ['==', ['get', 'yard'], true], paint: {
@@ -797,6 +852,7 @@ function placeMap() {
     geo.map = new maplibregl.Map({ container: geo.el, center: [YARD_PT[1], YARD_PT[0]], zoom: 11, attributionControl: { compact: true } });
     geo.map.setStyle('https://tiles.openfreemap.org/styles/liberty', { transformStyle: (_, s) => streetStyle(s, geo.night) });
     { const m = geo.map; m.on('webglcontextlost', () => { if (geo.map !== m) return; geo.lost = true; setTimeout(() => { if (geo.lost && ui.view === 'snow' && !ui.busy) render(); }, 1500); }); }
+    for (const ev of ['dragstart', 'zoomstart']) geo.map.on(ev, e => { if (e.originalEvent) geo.hand = Date.now(); });
     geo.map.dragRotate.disable(); geo.map.touchZoomRotate.disableRotation(); geo.map.keyboard.disableRotation();
     geo.map.once('load', async () => {
       { const cs = geo.el.querySelector('.maplibregl-compact-show'); if (cs) cs.classList.remove('maplibregl-compact-show'); } // credits behind the (i)
@@ -812,8 +868,14 @@ function drawMap() {
   geo.map.getSource('sites').setData(g.sites);
   glideTrucks(g.trucks);
   geo.map.setFilter('site-sel', ['==', ['get', 'id'], card ? card.s.id : '']);
-  geo.map.getSource('route').setData(routeGeo(routeFor(d, card)));
-  if (!geo.fitted && !(ui.snow && ui.snow.loading)) { geo.fitted = true; fitMap(d, true); }
+  // Directions you asked for, or else your recommended route: the way to the next stop bright, the rest of it thin.
+  const asked = routeFor(d, card), pl = planFor(d);
+  geo.map.getSource('route').setData(routeGeo(asked || (pl && pl.leg)));
+  geo.map.getSource('plan').setData(planGeo(asked ? null : pl));
+  // A phone held sideways follows your truck and the next stop by itself. Touch the map and it leaves it alone for 30 seconds.
+  const follow = land() && pl && pl.leg && !(geo.sel && geo.sel.site !== pl.ids[0]);
+  if (!geo.fitted && !(ui.snow && ui.snow.loading)) { geo.fitted = true; if (!follow) fitMap(d, true); }
+  if (follow && geo.fitted && geo.followed !== pl.leg && Date.now() - (geo.hand || 0) > 30000) { geo.followed = pl.leg; fitRoute(pl.leg); }
 }
 
 // Trucks glide from where the map last drew them to where they are now (about 2 seconds). A jump of more than
@@ -851,7 +913,7 @@ function fitMap(d, first) {
   if (!pts.length) pts.push(YARD_PT);
   const lats = pts.map(p => p[0]), lngs = pts.map(p => p[1]);
   geo.map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]],
-    { padding: split() ? { top: 70, bottom: 60, left: 50, right: 150 } : { top: headH() + 12, bottom: 75, left: 50, right: 50 }, maxZoom: 15, duration: first ? (CALM.matches ? 0 : 1200) : 600 }); // the first look glides in from the whole town
+    { padding: land() ? { top: 40, bottom: 70, left: 70, right: 130 } : split() ? { top: 70, bottom: 60, left: 50, right: 150 } : { top: headH() + 12, bottom: 75, left: 50, right: 50 }, maxZoom: 15, duration: first ? (CALM.matches ? 0 : 1200) : 600 }); // the first look glides in from the whole town
 }
 
 const fShort = new Intl.DateTimeFormat('en-CA', { month: 'short', day: 'numeric' });
@@ -859,6 +921,7 @@ const seenAt = d => Date.now() - new Date(d) < 6 * 864e5 ? dayTime(d) : fShort.f
 
 // Directions drawn on our own map (route.js, Barrie roads kept on the phone). geo.route = { id, from, line, metres, minutes }.
 const routeGeo = r => ({ type: 'FeatureCollection', features: r ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: r.line } }] : [] });
+const planGeo = pl => ({ type: 'FeatureCollection', features: pl ? pl.legs.filter(Boolean).map(l => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: l.line } })) : [] });
 const routeFrom = d => d.me ? [d.me.t.lat, d.me.t.lng] : YARD_PT;
 function findRoute(d, c) {
   if (!c || !window.JWGRoute || !JWGRoute.ready) return null;
@@ -876,7 +939,7 @@ const routeText = r => `${r.metres < 950 ? Math.max(100, Math.round(r.metres / 1
 const mapUp = () => scrollTo({ top: 0, behavior: CALM.matches ? 'auto' : 'smooth' }); // on a phone the map may be scrolled away
 function fitRoute(r) {
   const xs = r.line.map(p => p[0]), ys = r.line.map(p => p[1]);
-  geo.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top: 80, bottom: 50, left: 60, right: 60 }, maxZoom: 16, duration: 600 });
+  geo.map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: land() ? { top: 60, bottom: 75, left: 75, right: 135 } : { top: 80, bottom: 50, left: 60, right: 60 }, maxZoom: 16, duration: 600 });
 }
 
 // The list beside the map can be read two ways: your own way first (a tractor's own sites, or what is left for a salt or walks truck),
@@ -898,6 +961,7 @@ function cantTick(d) {
     : { title: office() ? "You're in the office" : 'No vehicle picked', text: `${office() ? 'Driving now? ' : ''}Pick the one you're driving. Then you can tick sites.`, btn: go('snow-truck', 'Pick your vehicle') };
 }
 
+const askNext = d => { const pl = planFor(d), x = pl && d.sites.find(q => q.s.id === pl.ids[0]); return x ? `<p class="mc-note">Next: <b>${esc(x.s.name)}</b>${pl.leg ? `, ${routeText(pl.leg)}` : ''}</p>` : ''; };
 // The card at the bottom: one thing at a time, in big type, with big buttons.
 function mapCard(d) {
   const err = ui.err ? `<p class="mc-err" role="alert">${esc(ui.err)}</p>` : '';
@@ -919,7 +983,7 @@ function mapCard(d) {
     if (!x) geo.skip = null;
     else {
       const fresh = geo.cardShown !== 'skip' + x.s.id; geo.cardShown = 'skip' + x.s.id;
-      return `<div class="mc${fresh ? ' pop' : ''}">${err}<button class="mc-x" data-act="skip-back" aria-label="Back">Back</button>
+      return `<div class="mc${fresh ? ' fresh' : ''}">${err}<button class="mc-x" data-act="skip-back" aria-label="Back">Back</button>
         <div class="mc-kick">Can't do it</div><div class="mc-name">${esc(x.s.name)}</div>
         <p class="mc-note">Why not? Everyone and the office will see it.</p>
         <div class="mc-why">${SKIP_WHY.map(r => `<button class="btn sm ghost" data-act="skip-pick" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div></div>`;
@@ -932,7 +996,7 @@ function mapCard(d) {
     else {
       const last = kind === 'again' ? st.again.list[st.again.list.length - 1] : st.mark, word = DONE_WORD[k].toLowerCase() + (kind === 'again' ? ' again' : '');
       const fresh = geo.cardShown !== 'un' + id; geo.cardShown = 'un' + id;
-      return `<div class="mc${fresh ? ' pop' : ''}">${err}<div class="mc-kick">Undo</div><div class="mc-name">${esc(x.s.name)}</div>
+      return `<div class="mc${fresh ? ' fresh' : ''}">${err}<div class="mc-kick">Undo</div><div class="mc-name">${esc(x.s.name)}</div>
         <p class="mc-note">Marked ${word}${last ? ` by ${last.mine ? 'you' : esc(last.by)} at ${time(last.at)}` : ''}. Undo it for everyone?</p>
         <div class="mc-btns"><button class="btn mc-done" data-act="un-go">Yes, undo it</button><button class="btn ghost mc-no" data-act="un-keep">Keep it</button></div></div>`;
     }
@@ -943,15 +1007,15 @@ function mapCard(d) {
     if (!x || !x.left.includes(k) || Date.now() > geo.ask.until) geo.ask = null;
     else {
       const fresh = geo.cardShown !== 'ask' + x.s.id; geo.cardShown = 'ask' + x.s.id;
-      return `<div class="mc ask${fresh ? ' pop' : ''}">${err}
-        <div class="mc-kick">You left ${esc(x.s.name)}</div><div class="mc-name">Did you finish it?</div>
+      return `<div class="mc ask${fresh ? ' fresh' : ''}">${err}
+        <div class="mc-kick">You left ${esc(x.s.name)}</div><div class="mc-name">Did you finish it?</div>${askNext(d)}
         <div class="mc-btns"><button class="btn mc-done" data-act="map-done" data-id="${esc(x.s.id)}" data-step="${k}">Yes, ${DONE_WORD[k].toLowerCase()}</button><button class="btn ghost mc-no" data-act="ask-no">Not yet</button></div>
         <div class="mc-small"><button class="mc-dir" data-act="skip-ask" data-id="${esc(x.s.id)}" data-step="${k}">Can't do it</button></div></div>`;
     }
   }
   const c = cardSite(d);
   if (c) {
-    const s = c.s, dist = d.me ? km(metres([d.me.t.lat, d.me.t.lng], c.ll)) : '', rt = routeFor(d, c);
+    const s = c.s, dist = d.me ? km(metres([d.me.t.lat, d.me.t.lng], c.ll)) : '', pl = planFor(d), rt = routeFor(d, c) || (pl && pl.ids[0] === s.id ? pl.leg : null);
     const status = STEPS.filter(([k]) => s.steps[k].need).map(([k, n]) => `<span class="${s.steps[k].at ? 'y' : s.steps[k].skip ? 'k' : ''}">${n}: <b>${stepLine(s.steps[k])}</b></span>`).join('');
     // No run on: your step can still be ticked, and that first tick starts the run for everyone.
     const start = d.open ? [] : STEPS.filter(([k]) => ((d.S && d.S.my_steps) || []).includes(k) && s.steps[k].need).map(([k]) => k);
@@ -966,8 +1030,8 @@ function mapCard(d) {
     const no = cantTick(d);
     // The card is the name and the button; everything else is behind More, so the map and the list get the room (tablets too).
     const slim = doneBtns && geo.more !== s.id, moreBtn = doneBtns ? `<button class="btn ghost mc-more" data-act="map-more" data-id="${esc(s.id)}" aria-expanded="${!slim}">${slim ? 'More' : 'Less'}</button>` : '';
-    return `<div class="mc${fresh ? ' pop' : ''}${slim ? ' slim' : ''}">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
-      <div class="mc-kick">${here ? "You're here" : c.next ? 'Next for you' : c.wait ? 'Not plowed yet' : c.left.length ? 'Needs you' : c.skip ? 'Skipped' : s.done_at ? 'Done' : c.gps ? 'Done by GPS, not ticked' : 'Site'}${here ? '' : rt ? ` · ${routeText(rt)} by road${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
+    return `<div class="mc${fresh ? ' fresh' : ''}${slim ? ' slim' : ''}">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
+      <div class="mc-kick">${here ? "You're here" : c.next ? pl ? 'Next stop' : 'Next for you' : c.wait ? 'Not plowed yet' : c.left.length ? 'Needs you' : c.skip ? 'Skipped' : s.done_at ? 'Done' : c.gps ? 'Done by GPS, not ticked' : 'Site'}${here ? '' : rt ? ` · ${routeText(rt)}${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
       <div class="mc-name">${esc(s.name)}</div>
       ${slim ? (s.note ? `<div class="mc-usual"><span>Note: <b>${esc(s.note)}</b></span></div>` : '') : `<div class="mc-steps">${status}</div>${note}${usualLine(s)}${visitLines(s)}`}
       ${d.open ? '' : `<p class="mc-note">${start.length ? 'No run is on. Your tick starts tonight\'s run for everyone.' : d.S.callout ? 'The last run is over.' : 'No run is on.'}</p>`}
@@ -1015,9 +1079,10 @@ function mapList(d) {
   const sel = geo.sel && geo.sel.site, far = x => d.me ? metres([d.me.t.lat, d.me.t.lng], x.ll) : 0;
   const sec = ui.sections, myId = tablet() ? ui.me.truck.id : d.L.my_truck, by = listBy();
   // Needs you now, then waiting (a salt truck's sites that aren't plowed yet), then the rest, then done.
+  const pl = planFor(d), stop = x => pl ? pl.ids.indexOf(x.s.id) : -1, turn = (p, q) => (stop(p) + 1 || 99) - (stop(q) + 1 || 99);
   const restRank = x => x.left.length ? (x.wait ? 1 : 0) : x.s.done_at || x.mineDone || x.gps ? 3 : 2;
   const rank = x => { const l = litOf(x.s.id); return l && l.rank !== undefined ? l.rank : (ranks[x.s.id] = restRank(x)); }; // a lit row stays put
-  const order = xs => xs.map((x, i) => ({ x, i, r: rank(x), m: far(x) })).sort((p, q) => p.r - q.r || (p.r < 2 ? p.m - q.m : 0) || p.i - q.i).map(o => o.x);
+  const order = xs => xs.map((x, i) => ({ x, i, r: rank(x), m: far(x) })).sort((p, q) => p.r - q.r || (p.r ? 0 : turn(p.x, q.x)) || (p.r < 2 ? p.m - q.m : 0) || p.i - q.i).map(o => o.x);
   const count = (n, of, word) => d.open ? `${n} of ${of} ${word}` : `${of} site${of === 1 ? '' : 's'}`;
   const row = x => {
     const s = x.s, lit = litRow(s.id), g = SNOW_GROUPS.find(q => q[0] === s.group), uid = by === 'area' && sec && s.steps.plow.need && sec.map[s.id];
@@ -1026,7 +1091,7 @@ function mapList(d) {
     const why = x.skip ? `<em class="ml-skip">${CANT[x.skip.k][0].toUpperCase() + CANT[x.skip.k].slice(1)}: ${esc(x.skip.reason)}</em>` : '';
     const who = uid ? `<u class="ml-who${uid === myId ? ' me' : ''}">${uid === myId ? 'Yours to plow' : 'Plows: ' + esc(secName(uid))}</u>` : '';
     const end = s.done_at ? '<span class="ml-end ok"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>'
-      : x.gps && !x.left.length ? '<span class="ml-end gps"><b>GPS</b>Not ticked</span>' : x.wait ? '<span class="ml-end wait">Not plowed</span>' : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.skip ? '<span class="ml-end skip">Skipped</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
+      : x.gps && !x.left.length ? '<span class="ml-end gps"><b>GPS</b>Not ticked</span>' : x.wait ? '<span class="ml-end wait">Not plowed</span>' : stop(x) >= 0 ? `<span class="ml-end stop"><i>${stop(x) + 1}</i></span>` : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.skip ? '<span class="ml-end skip">Skipped</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
     return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : x.gps ? ' gps' : ''}${lit ? lit.cls : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#566'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `${who}${now}${why}<span class="ml-steps">${pills}</span>`}</span>${lit ? lit.icon : end}</button>`;
   };
   let body;
@@ -1047,6 +1112,7 @@ function mapList(d) {
       return `<div class="ml-h${id && id === myId ? ' me' : ''}"><b>${id && id === myId ? 'Your sites' : id ? esc(secName(id)) : 'No usual tractor'}</b><span>${count(xs.filter(x => !x.s.steps.plow.need || x.s.steps.plow.at).length, xs.length, 'plowed')}</span></div>` + order(xs).map(row).join('');
     }).join('');
   }
+  if (pl && body && by === 'own') body = `<p class="ml-plan"><b>Your route</b><span>${pl.ids.length} stop${pl.ids.length === 1 ? '' : 's'}, about ${Math.max(1, Math.round(pl.minutes + (pl.leg ? pl.leg.minutes : 0)))} min driving</span></p>` + body;
   const stag = geo.listFresh; geo.listFresh = false;
   return body ? `<div class="mc-list${stag ? ' stag' : ''}" id="mc-list">${body}</div>` : '';
 }
@@ -1070,7 +1136,7 @@ function mapView() {
       <div id="map-slot" class="map-slot"></div>
       <div class="mp-state">${live}${queue().length ? `<span class="mp-wait">${queue().length} tick${queue().length === 1 ? '' : 's'} waiting for signal</span>` : ''}</div>
       ${split() ? undo : ''}
-      <div class="mp-btns">${d.me ? '<button data-act="map-me">Find me</button>' : ''}${split() ? '<button data-act="map-all">Show all</button>' : ''}</div>
+      <div class="mp-btns">${d.me ? '<button data-act="map-me">Find me</button>' : ''}${split() || land() ? '<button data-act="map-all">Show all</button>' : ''}</div>
       ${key}
     </div>
     ${mapCard(d)}${split() ? '' : d.S ? listToggle() : ui.snow && ui.snow.none ? '<div class="mc"><p class="mc-line">No snow sites to show yet.</p></div>' : ''}${mapList(d)}${split() ? '' : undo}`;
@@ -1564,6 +1630,7 @@ function paint() {
     phone ? `<a class="call" href="tel:${esc(phone)}">Call the office</a>` : ''}</div>`;
   const app = document.getElementById('app');
   app.classList.toggle('full', ui.view === 'snow' && ui.snowMap);
+  app.classList.toggle('land', land());
   app.classList.toggle('split', ui.view === 'snow' && ui.snowMap && split()); // the map screen is exactly one screen tall
   const key = viewKey();
   const enter = key !== enterKey; enterKey = key;
@@ -1646,7 +1713,7 @@ const ACTS = {
     await markStep(id, step, true);
     if (!ui.err) { geo.undo = { id, step, name: s.name, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; geo.skip = null; geo.unask = null; if (geo.ask && geo.ask.id === id) geo.ask = null; render(); setTimeout(render, 2600); }
   },
-  'ask-no': () => { geo.ask = null; render(); },
+  'ask-no': () => { if (geo.ask && geo.gone) delete geo.gone[geo.ask.id]; geo.ask = null; render(); },
   'skip-ask': el => { geo.skip = { id: el.dataset.id, step: el.dataset.step }; ui.err = ''; render(); },
   'skip-back': () => { geo.skip = null; ui.err = ''; render(); },
   'skip-pick': async el => {
@@ -1693,7 +1760,7 @@ const ACTS = {
     geo.map.fitBounds([[Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1]))], [Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))]],
       { padding: { top: 80, bottom: 50, left: 60, right: 60 }, maxZoom: 15, duration: 600 });
   },
-  'map-all': () => { mapUp(); fitMap(mapData(), false); },
+  'map-all': () => { geo.hand = Date.now(); mapUp(); fitMap(mapData(), false); },
   light: el => { localStorage.setItem('jwgcrew.light', el.dataset.v || ''); render(); },
   season: el => { localStorage.setItem('jwgcrew.season', el.dataset.v || ''); render(); },
   look: el => { localStorage.setItem('jwgcrew.plain', el.dataset.v || ''); render(); },
@@ -1713,7 +1780,7 @@ const ACTS = {
 let turned = null;
 matchMedia('(orientation:landscape)').addEventListener('change', () => {
   clearTimeout(turned);
-  turned = setTimeout(() => { if (ui.view !== 'snow' || !ui.snowMap) return; if (!ui.busy) render(); if (geo.ready) fitMap(mapData(), false); }, 300);
+  turned = setTimeout(() => { if (ui.view !== 'snow' || !ui.snowMap) return; if (!ui.busy) render(); geo.followed = null; if (geo.ready) { if (!land()) fitMap(mapData(), false); else drawMap(); } }, 300);
 });
 document.addEventListener('touchstart', () => {}, { passive: true }); // lets iPhone show a button's pressed look
 document.addEventListener('click', e => {

@@ -6,6 +6,7 @@
 //   JWGRoute.route([lat,lng],[lat,lng])
 //        -> { line: [[lng,lat],...], metres, minutes, fromOff, toOff } or null
 //           (null = roads not loaded yet, a point is too far from any road, or no way through)
+//   JWGRoute.times([lat,lng],[[lat,lng],...]) -> minutes to drive to each one (null = no way), all in one search
 //   JWGRoute.ready                  -> true once load() has finished
 //
 // Road data (c) OpenStreetMap contributors, ODbL.
@@ -233,6 +234,39 @@
       fromOff: Math.round(S.off), toOff: Math.round(T.off) };
   }
 
+  // Minutes from one spot to each of many, in one search: what the recommended order of sites is worked out from.
+  function times(from, tos) {
+    if (!G) return null;
+    var f = toXY(from), S = snap(f[0], f[1]);
+    var out = tos.map(function () { return null; });
+    if (!S) return out;
+    var ends = tos.map(function (p) { var t = toXY(p); return snap(t[0], t[1]); });
+    var gs = G.gs, stamp = G.stamp, run = ++G.run, heap = new Heap(), sE = S.e, sRate = G.eSec[sE] / (G.eLen[sE] || 1);
+    var need = {}, open = 0;
+    ends.forEach(function (T) { if (T) [G.ea[T.e], G.eb[T.e]].forEach(function (u) { if (!need[u]) { need[u] = 1; open++; } }); });
+    function relax(u, cost) { if (stamp[u] === run && gs[u] <= cost) return; stamp[u] = run; gs[u] = cost; heap.push(cost, u); }
+    relax(G.eb[sE], (G.eLen[sE] - S.along) * sRate);
+    if (!G.eOne[sE]) relax(G.ea[sE], S.along * sRate);
+    while (heap.k.length && open) {
+      var key = heap.k[0], u = heap.pop();
+      if (key > gs[u]) continue; // an older, worse entry
+      if (need[u]) { need[u] = 0; open--; }
+      for (var i = G.first[u]; i < G.first[u + 1]; i++) {
+        var arc = G.arcs[i], e = arc >> 1;
+        relax(arc & 1 ? G.ea[e] : G.eb[e], key + G.eSec[e] + TURN_SECONDS);
+      }
+    }
+    ends.forEach(function (T, n) {
+      if (!T) return;
+      var e = T.e, rate = G.eSec[e] / (G.eLen[e] || 1), best = Infinity, a = G.ea[e], b = G.eb[e];
+      if (e === sE && (T.along >= S.along || !G.eOne[e])) best = Math.abs(T.along - S.along) * rate;
+      if (stamp[a] === run) best = Math.min(best, gs[a] + T.along * rate);
+      if (stamp[b] === run && !G.eOne[e]) best = Math.min(best, gs[b] + (G.eLen[e] - T.along) * rate);
+      if (best < Infinity) out[n] = best / 60;
+    });
+    return out;
+  }
+
   var api = {
     ready: false,
     load: function () {
@@ -246,6 +280,7 @@
       return loading;
     },
     route: route,
+    times: times,
     _init: init // for tests: hand the parsed roads.json in directly
   };
   root.JWGRoute = api;

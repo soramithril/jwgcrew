@@ -317,6 +317,7 @@ function loadSections() {
 }
 
 // Pop-ups live in their own layer over the app, so a redraw of the screen never cuts one off. Each slides in, waits, and slides away.
+const RAN_OUT = 'Ran out of salt'; // started but not finished: everyone sees it, and it stays on the route until it is ticked or a salt truck has been back
 const CANT = { plow: "can't plow", walk: "can't do walks", salt: "can't salt" };
 const POP = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -397,7 +398,7 @@ function tickNews(old, got) {
         ? { kind: 'done', line: `All done · ${word}${who}`, title: `${s.name} is all done!`, text: `${word}${who} · ${all} of ${got.sites.length} done`, bar: [all, got.sites.length] }
         : { kind: k, title: s.name, text: word + who, bar: [need.filter(x => x.steps[k].at).length, need.length] });
       if (!st.at && was.at && !(was.mark && was.mark.wait)) add({ kind: 'undo', title: s.name, text: `Not ${word.toLowerCase()} after all. Someone took it back.` });
-      if (!st.at && st.skip && !was.skip && !st.skip.mine) { const no = CANT[k][0].toUpperCase() + CANT[k].slice(1); add({ kind: 'cant', line: `${no}: ${st.skip.reason} · ${st.skip.by}`, title: s.name, text: `${no}: ${st.skip.reason.toLowerCase()} · ${st.skip.by}`, ms: 10000 }); }
+      if (!st.at && st.skip && !was.skip && !st.skip.mine) { const no = CANT[k][0].toUpperCase() + CANT[k].slice(1); if (st.skip.reason === RAN_OUT) { add({ kind: 'cant', line: `Ran out of salt, has to go back · ${st.skip.by}`, title: s.name, text: `Ran out of salt, has to go back · ${st.skip.by}`, ms: 10000 }); } else add({ kind: 'cant', line: `${no}: ${st.skip.reason} · ${st.skip.by}`, title: s.name, text: `${no}: ${st.skip.reason.toLowerCase()} · ${st.skip.by}`, ms: 10000 }); }
       if (st.again && st.again.n > (was.again ? was.again.n : 0) && was.at) { const last = st.again.list[st.again.list.length - 1].by; add({ kind: k, title: s.name, text: `${word} again by ${last}` }); }
     }
   }
@@ -451,7 +452,9 @@ const markFn = () => tablet() ? 'tc_truck_mark' : 'tc_snow_mark';
 const gpsDone = st => !!st.auto;
 function readGps(S) {
   for (const s of S.sites) {
-    for (const [k] of STEPS) { const st = s.steps[k]; st.auto = S.sees_gps && !st.at && !st.skip && st.gps && !st.gps.open ? st.gps : null; }
+    for (const [k] of STEPS) { const st = s.steps[k];
+      if (st.skip && st.skip.reason === RAN_OUT && (s.visits || []).some(v => v.does === k && v.counts && !v.open && Date.parse(v.arrive) > Date.parse(st.skip.at))) st.skip = null; // been back since
+      st.auto = S.sees_gps && !st.at && !st.skip && st.gps && !st.gps.open ? st.gps : null; }
     const need = STEPS.map(([k]) => s.steps[k]).filter(st => st.need);
     s.gps_done = !s.done_at && need.length > 0 && need.every(st => st.at || st.auto);
   }
@@ -613,11 +616,11 @@ function mapData() {
   const mine = open ? S.my_steps : [];
   // todo = your steps not ticked there; left = todo without the ones someone marked "can't do it".
   const todoFor = s => STEPS.filter(([k]) => mine.includes(k) && s.steps[k].need && !s.steps[k].at).map(([k]) => k);
-  const leftFor = s => todoFor(s).filter(k => !s.steps[k].skip && !gpsDone(s.steps[k]));
+  const leftFor = s => todoFor(s).filter(k => s.steps[k].skip ? s.steps[k].skip.reason === RAN_OUT : !gpsDone(s.steps[k]));
   // A salt truck on a plow night: a site that still has to be plowed is not ready for salt yet.
   const saltWaits = open && S.callout.kind === 'snow' && mine.includes('salt') && !mine.includes('plow');
   const waitFor = s => saltWaits && leftFor(s).includes('salt') && s.steps.plow.need && !s.steps.plow.at && !gpsDone(s.steps.plow) && !s.steps.plow.skip;
-  const skipOf = s => { const k = STEPS.map(([q]) => q).find(q => s.steps[q].need && !s.steps[q].at && s.steps[q].skip); return k ? { k, ...s.steps[k].skip } : null; };
+  const skipOf = s => { const k = STEPS.map(([q]) => q).find(q => s.steps[q].need && !s.steps[q].at && s.steps[q].skip && s.steps[q].skip.reason !== RAN_OUT); return k ? { k, ...s.steps[k].skip } : null; };
   // For a truck with a job, "done" means your step is done there; otherwise it means the site is done.
   const mineDone = s => mine.length > 0 && mine.some(k => s.steps[k].need) && mine.every(k => !s.steps[k].need || s.steps[k].at);
   const mineGps = s => !mineDone(s) && mine.length > 0 && mine.some(k => s.steps[k].need) && mine.every(k => !s.steps[k].need || s.steps[k].at || gpsDone(s.steps[k]));
@@ -640,18 +643,26 @@ function planFor(d) {
   if (!d.open || !d.mine.length || !window.JWGRoute || !JWGRoute.ready) return null;
   const gone = id => geo.gone && Date.now() - geo.gone[id] < 15 * 60000;
   const all = (d.own.length ? d.own : d.sites).filter(x => x.left.length && !x.wait && !gone(x.s.id));
-  const key = all.map(x => x.s.id).sort().join();
+  const salt = needSalt(d); // out of salt: the route goes by the depot first
+  const key = all.map(x => x.s.id).sort().join() + (salt ? salt.id : '');
   if (!all.length) return (geo.plan = null);
   if (!geo.plan || geo.plan.key !== key) {
-    const start = routeFrom(d), pts = all.map(x => x.ll), far = (t, m) => t == null ? m / 400 : t; // no road found: as the crow flies, slowly
+    const start = salt ? [salt.lat, salt.lng] : routeFrom(d), pts = all.map(x => x.ll), far = (t, m) => t == null ? m / 400 : t; // no road found: as the crow flies, slowly
     const first = JWGRoute.times(start, pts).map((t, i) => far(t, metres(start, pts[i])));
     const T = pts.map(p => JWGRoute.times(p, pts).map((t, i) => far(t, metres(p, pts[i]))));
     const best = bestOrder(first, T), legs = best.slice(1).map((n, i) => JWGRoute.route(pts[best[i]], pts[n]));
-    geo.plan = { key, ids: best.map(i => all[i].s.id), legs, metres: legs.reduce((a, l) => a + (l ? l.metres : 0), 0), minutes: legs.reduce((a, l) => a + (l ? l.minutes : 0), 0), leg: null };
+    if (salt) legs.unshift(JWGRoute.route(start, pts[best[0]]));
+    geo.plan = { key, ids: best.map(i => all[i].s.id), legs, metres: legs.reduce((a, l) => a + (l ? l.metres : 0), 0), minutes: legs.reduce((a, l) => a + (l ? l.minutes : 0), 0), leg: null, salt };
   }
   const pl = geo.plan, c = d.sites.find(x => x.s.id === pl.ids[0]);
-  if (!pl.leg || metres(pl.leg.from, routeFrom(d)) > 40) pl.leg = findRoute(d, c);
+  if (!pl.leg || metres(pl.leg.from, routeFrom(d)) > 40) pl.leg = pl.salt ? findRoute(d, { s: { id: pl.salt.id }, ll: [pl.salt.lat, pl.salt.lng] }) : findRoute(d, c);
   return pl;
+}
+// Your truck ran out (or you pressed "Get salt next") and hasn't been to the depot since.
+function needSalt(d) {
+  const p = (d.L.depots || [])[0]; if (!p || !d.mine.includes('salt')) return null;
+  const out = Math.max(geo.saltNext || 0, ...d.sites.map(x => x.s.steps.salt.skip).filter(k => k && k.mine && k.reason === RAN_OUT).map(k => Date.parse(k.at)));
+  return out > (geo.haveSalt || 0) && !p.visits.some(v => v.truck_id === d.L.my_truck && Date.parse(v.depart) > out) ? p : null;
 }
 // The least driving through them all, ending anywhere: take the closest next, from several starts, then keep moving stops around while that saves time.
 function bestOrder(first, T) {
@@ -716,6 +727,8 @@ function geojson(d) {
   return { sites: { type: 'FeatureCollection', features: sites }, trucks: { type: 'FeatureCollection', features: trucks } };
 }
 
+const depotGeo = d => ({ type: 'FeatureCollection', features: (d.L.depots || []).map(p => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
+  properties: { id: p.id, name: p.name, word: p.visits.length ? `${p.visits.length} refill${p.visits.length === 1 ? '' : 's'}` : 'Salt' } })) });
 // Map pictures, drawn here so there is nothing to download: a truck seen from above (nose up, turned by its heading)
 // and a white check mark for finished sites.
 async function svgImage(w, h, body) {
@@ -741,7 +754,7 @@ async function buildLayers() {
   const N = geo.night, m = geo.map, bold = ['Noto Sans Bold'], d = geojson(mapData());
   const halo = N ? '#0f1d17' : '#fff', ring = N ? '#0f1d17' : '#fff';
   const pics = { 'jwg-plow': await svgImage(64, 64, VEHICLE.plow('#f59e0b')), 'jwg-salt': await svgImage(64, 64, VEHICLE.salt('#3b82f6')), 'jwg-walk': await svgImage(64, 64, VEHICLE.walk('#8b5cf6')),
-    'jwg-other': await svgImage(64, 64, VEHICLE.walk(N ? '#7d9b8e' : '#466357')), 'jwg-me': await svgImage(64, 64, ME_SVG), 'pin-n': await svgImage(44, 44, '<circle cx="22" cy="22" r="20" fill="#fff" stroke="#0b1512" stroke-width="3"/>'), 'pin-none': await svgImage(72, 72, `<circle cx="36" cy="36" r="17" fill="${N ? '#1f3a2e' : '#fff'}" stroke="${N ? '#b9c9c1' : '#55635c'}" stroke-width="6"/>`) };
+    'jwg-other': await svgImage(64, 64, VEHICLE.walk(N ? '#7d9b8e' : '#466357')), 'jwg-me': await svgImage(64, 64, ME_SVG), 'pin-depot': await svgImage(72, 72, '<rect x="10" y="10" width="52" height="52" rx="14" fill="#fff" stroke="#1c4fcb" stroke-width="5"/><path d="M17 51q7-4 11-14q4-10 8-10t8 10q4 10 11 14z" fill="#1c4fcb"/>'), 'pin-n': await svgImage(44, 44, '<circle cx="22" cy="22" r="20" fill="#fff" stroke="#0b1512" stroke-width="3"/>'), 'pin-none': await svgImage(72, 72, `<circle cx="36" cy="36" r="17" fill="${N ? '#1f3a2e' : '#fff'}" stroke="${N ? '#b9c9c1' : '#55635c'}" stroke-width="6"/>`) };
   for (const k in PIN) for (const gps of [false, true]) pics[`pin-${k}${gps ? '-gps' : ''}`] = await svgImage(72, 72, `<circle cx="36" cy="36" r="33" fill="${PIN[k][1]}"/><circle cx="36" cy="36" r="29" fill="none" stroke="#fff" stroke-width="5"${gps ? ' stroke-dasharray="11 7.2"' : ''}/>
     <text x="36" y="49.500" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="37" fill="#fff">${PIN[k][0]}</text>`);
   if (geo.ready || m !== geo.map || m.getSource('sites')) return; // built already, or the map was swapped while the pictures loaded
@@ -775,6 +788,11 @@ async function buildLayers() {
   // Its number on your route, on the corner of the pin.
   m.addLayer({ id: 'site-n', type: 'symbol', source: 'sites', filter: ['!=', ['get', 'n'], ''], layout: { 'icon-image': 'pin-n', 'icon-size': big ? 1.15 : .9, 'icon-offset': [17, -17], 'text-field': ['get', 'n'], 'text-font': bold, 'text-size': big ? 17 : 13,
     'text-offset': big ? [1.15, -1.15] : [1.18, -1.18], 'icon-allow-overlap': true, 'text-allow-overlap': true, 'symbol-sort-key': ['get', 'sort'] }, paint: { 'text-color': '#0b1512' } });
+  // Where the salt comes from.
+  m.addSource('depots', { type: 'geojson', data: depotGeo(mapData()) });
+  m.addLayer({ id: 'depot', type: 'symbol', source: 'depots', layout: { 'icon-image': 'pin-depot', 'icon-size': z(big ? .95 : .8, big ? 1.3 : 1.15), 'icon-allow-overlap': true,
+    'text-field': ['format', ['get', 'name'], {}, '\n', {}, ['get', 'word'], { 'font-scale': .95, 'text-color': N ? '#8fbcff' : '#1550c0' }], 'text-font': bold, 'text-size': big ? 20 : 15, 'text-anchor': 'top', 'text-offset': [0, 1.35], 'text-optional': true },
+    paint: { 'text-color': N ? '#fff' : '#14241c', 'text-halo-color': halo, 'text-halo-width': 2 } });
   // Sites go by the names the crew knows them by (the codes are only the list's index), with what happened there under it.
   m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites', filter: ['any', ['!=', ['get', 'step'], 'none'], ['>=', ['zoom'], 12.5]],
     layout: { 'text-field': ['format', ['get', 'name'], {}, '\n', {}, ['get', 'word'], { 'font-scale': .95, 'text-color': ['match', ['get', 'step'], 'plow', N ? '#ffb368' : '#b45309', 'salt', N ? '#8fbcff' : '#1550c0', 'walk', N ? '#c9b3ff' : '#6425d0', N ? '#b9c6be' : '#55635c'] }],
@@ -808,11 +826,11 @@ async function buildLayers() {
     paint: { 'text-color': words } });
   // Fat-finger taps: anything within 24 px counts.
   m.on('click', e => {
-    const p = e.point, hit = m.queryRenderedFeatures([[p.x - 24, p.y - 24], [p.x + 24, p.y + 24]], { layers: ['truck', 'truck-icon', 'site'] });
+    const p = e.point, hit = m.queryRenderedFeatures([[p.x - 24, p.y - 24], [p.x + 24, p.y + 24]], { layers: ['truck', 'truck-icon', 'site', 'depot'] });
     // The dot nearest the finger wins (crowded spots have many within reach).
     const far = f => { const q = m.project(f.geometry.coordinates); return Math.hypot(q.x - p.x, q.y - p.y); };
     const best = hit.sort((a, b) => far(a) - far(b))[0];
-    geo.sel = !best ? null : best.layer.id === 'site' ? { site: best.properties.id } : best.properties.id === 'yard' ? { yard: true } : { truck: best.properties.id };
+    geo.sel = !best ? null : best.layer.id === 'site' ? { site: best.properties.id } : best.layer.id === 'depot' ? { depot: best.properties.id } : best.properties.id === 'yard' ? { yard: true } : { truck: best.properties.id };
     render();
   });
   m.on('moveend', redrawMap); // the sides change with the view
@@ -881,6 +899,7 @@ function drawMap() {
   geo.map.getSource('plan').setData(planGeo(asked ? null : pl));
   // A phone held sideways follows your truck and the next stop by itself. Touch the map and it leaves it alone for 30 seconds.
   const follow = land() && pl && pl.leg && !(geo.sel && geo.sel.site !== pl.ids[0]);
+  geo.map.getSource('depots').setData(depotGeo(d));
   if (!geo.fitted && !(ui.snow && ui.snow.loading)) { geo.fitted = true; if (!follow) fitMap(d, true); }
   if (follow && geo.fitted && geo.followed !== pl.leg && Date.now() - (geo.hand || 0) > 30000) { geo.followed = pl.leg; fitRoute(pl.leg); }
 }
@@ -968,7 +987,7 @@ function cantTick(d) {
     : { title: office() ? "You're in the office" : 'No vehicle picked', text: `${office() ? 'Driving now? ' : ''}Pick the one you're driving. Then you can tick sites.`, btn: go('snow-truck', 'Pick your vehicle') };
 }
 
-const askNext = d => { const pl = planFor(d), x = pl && d.sites.find(q => q.s.id === pl.ids[0]); return x ? `<p class="mc-note">Next: <b>${esc(x.s.name)}</b>${pl.leg ? `, ${routeText(pl.leg)}` : ''}</p>` : ''; };
+const askNext = d => { const pl = planFor(d); if (pl && pl.salt) return ''; const x = pl && d.sites.find(q => q.s.id === pl.ids[0]); return x ? `<p class="mc-note">Next: <b>${esc(x.s.name)}</b>${pl.leg ? `, ${routeText(pl.leg)}` : ''}</p>` : ''; };
 // The card at the bottom: one thing at a time, in big type, with big buttons.
 function mapCard(d) {
   const err = ui.err ? `<p class="mc-err" role="alert">${esc(ui.err)}</p>` : '';
@@ -983,6 +1002,17 @@ function mapCard(d) {
       ? `<div class="mc-kick">At the yard</div><div class="mc-name">${yard.length} vehicle${yard.length === 1 ? '' : 's'} parked</div><p class="mc-line">${esc(yard.join(', '))}</p>`
       : `<div class="mc-kick">${JOB[t.does] ? JOB[t.does] + ' truck' : 'Vehicle'}</div><div class="mc-name">${esc(t.name)}</div>
         <p class="mc-line">${t.driving ? `Driving, ${Math.round(t.speed || 0)} km/h` : 'Stopped'}${at.startsWith('at ') ? ' ' + esc(at) : ''} · GPS ${mins(t.at) < 2 ? 'just now' : seenAt(t.at)}</p>`}</div>`;
+  }
+  // The salt depot: tapped on the map, or the next place to go because your truck is out of salt.
+  const pn = !geo.sel && !geo.skip && !geo.unask && !geo.ask && !geo.here && planFor(d), dep = sel.depot ? (d.L.depots || []).find(p => p.id === sel.depot) : pn && pn.salt;
+  if (dep) {
+    const fresh = geo.cardShown !== dep.id; geo.cardShown = dep.id;
+    const next = needSalt(d), first = pn && d.sites.find(q => q.s.id === pn.ids[0]);
+    return `<div class="mc${fresh ? ' fresh' : ''}">${err}${sel.depot ? '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>' : ''}
+      <div class="mc-kick">${sel.depot ? 'Salt depot' : 'Get salt'}${pn && pn.leg ? ` · ${routeText(pn.leg)}` : ''}</div><div class="mc-name">${esc(dep.name)}</div>
+      ${first && !sel.depot ? `<p class="mc-note">Then: <b>${esc(first.s.name)}</b></p>` : ''}
+      <div class="mc-usual"><span>${dep.visits.length ? `<b>${dep.visits.length} refill${dep.visits.length === 1 ? '' : 's'} this run</b>` : 'No refills yet this run'}</span></div>${dep.visits.map(v => `<div class="mc-usual"><span><b>${esc(v.truck)}</b> ${time(v.arrive)}${v.open ? ', still there' : `–${time(v.depart)}`}</span></div>`).join('')}
+      ${d.mine.includes('salt') ? next ? `<div class="mc-small"><button class="mc-dir" data-act="salt-no">I have salt</button></div>` : '<div class="mc-btns"><button class="btn mc-done" data-act="salt-next">Get salt next</button></div>' : ''}</div>`;
   }
   // Why can't you do it: one tap on a reason.
   if (geo.skip) {
@@ -1017,12 +1047,12 @@ function mapCard(d) {
       return `<div class="mc ask${fresh ? ' fresh' : ''}">${err}
         <div class="mc-kick">You left ${esc(x.s.name)}</div><div class="mc-name">Did you finish it?</div>${askNext(d)}
         <div class="mc-btns"><button class="btn mc-done" data-act="map-done" data-id="${esc(x.s.id)}" data-step="${k}">Yes, ${DONE_WORD[k].toLowerCase()}</button><button class="btn ghost mc-no" data-act="ask-no">Not yet</button></div>
-        <div class="mc-small"><button class="mc-dir" data-act="skip-ask" data-id="${esc(x.s.id)}" data-step="${k}">Can't do it</button></div></div>`;
+        <div class="mc-small">${k === 'salt' ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(x.s.id)}">Ran out of salt</button>` : ''}<button class="mc-dir" data-act="skip-ask" data-id="${esc(x.s.id)}" data-step="${k}">Can't do it</button></div></div>`;
     }
   }
   const c = cardSite(d);
   if (c) {
-    const s = c.s, dist = d.me ? km(metres([d.me.t.lat, d.me.t.lng], c.ll)) : '', pl = planFor(d), rt = routeFor(d, c) || (pl && pl.ids[0] === s.id ? pl.leg : null);
+    const s = c.s, dist = d.me ? km(metres([d.me.t.lat, d.me.t.lng], c.ll)) : '', pl = planFor(d), rt = routeFor(d, c) || (pl && !pl.salt && pl.ids[0] === s.id ? pl.leg : null);
     const status = STEPS.filter(([k]) => s.steps[k].need).map(([k, n]) => `<span class="${s.steps[k].at ? 'y' : s.steps[k].skip ? 'k' : ''}">${n}: <b>${stepLine(s.steps[k])}</b></span>`).join('');
     // No run on: your step can still be ticked, and that first tick starts the run for everyone.
     const start = d.open ? [] : STEPS.filter(([k]) => ((d.S && d.S.my_steps) || []).includes(k) && s.steps[k].need).map(([k]) => k);
@@ -1034,6 +1064,9 @@ function mapCard(d) {
     const edit = ui.sections && ui.sections.can_edit;
     const note = s.note || edit ? `<div class="mc-usual mc-sn"><span>${s.note ? `Note: <b>${esc(s.note)}</b>` : 'No note for this site'}</span>${edit ? `<button data-act="note-edit" data-id="${esc(s.id)}">${s.note ? 'Change' : 'Add a note'}</button>` : ''}</div>` : '';
     const doneBtns = can.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
+    // Started it but the truck went empty: one tap, here or on a site GPS already calls salted.
+    const ran = can.includes('salt') && !s.steps.salt.skip && (here || c.gps) ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(s.id)}">Ran out of salt</button>` : '';
+    const redo = s.steps.salt.skip && s.steps.salt.skip.reason === RAN_OUT ? `<p class="mc-note">Ran out of salt here at ${time(s.steps.salt.skip.at)}. Go back and finish it.</p>` : '';
     const no = cantTick(d);
     // The card is the name and the button; everything else is behind More, so the map and the list get the room (tablets too).
     const slim = doneBtns && geo.more !== s.id, moreBtn = doneBtns ? `<button class="btn ghost mc-more" data-act="map-more" data-id="${esc(s.id)}" aria-expanded="${!slim}">${slim ? 'More' : 'Less'}</button>` : '';
@@ -1041,11 +1074,11 @@ function mapCard(d) {
       <div class="mc-kick">${here ? "You're here" : c.next ? pl ? 'Next stop' : 'Next for you' : c.wait ? 'Not plowed yet' : c.left.length ? 'Needs you' : c.skip ? 'Skipped' : s.done_at ? 'Done' : c.gps ? 'Done by GPS, not ticked' : 'Site'}${here ? '' : rt ? ` · ${routeText(rt)}${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
       <div class="mc-name">${esc(s.name)}</div>
       ${slim ? (s.note ? `<div class="mc-usual"><span>Note: <b>${esc(s.note)}</b></span></div>` : '') : `<div class="mc-steps">${status}</div>${note}${usualLine(s)}${visitLines(s)}`}
-      ${d.open ? '' : `<p class="mc-note">${start.length ? 'No run is on. Your tick starts tonight\'s run for everyone.' : d.S.callout ? 'The last run is over.' : 'No run is on.'}</p>`}
+      ${redo}${d.open ? '' : `<p class="mc-note">${start.length ? 'No run is on. Your tick starts tonight\'s run for everyone.' : d.S.callout ? 'The last run is over.' : 'No run is on.'}</p>`}
       ${doneBtns ? `<div class="mc-btns">${doneBtns}${moreBtn}</div>` : no ? `<p class="mc-note">${no.title}. ${no.text}</p><div class="mc-btns">${no.btn}</div>` : ''}
-      ${slim ? '' : `<div class="mc-small">${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
+      ${slim ? ran && `<div class="mc-small">${ran}</div>` : `<div class="mc-small">${ran}${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
         cant ? `<button class="mc-dir" data-act="skip-ask" data-id="${esc(s.id)}" data-step="${cant}">Can't do it</button>` : ''}${
-        skipped ? `<button class="mc-dir" data-act="skip-undo" data-id="${esc(s.id)}" data-step="${skipped}">Undo "can't do it"</button>` : ''}${
+        skipped ? `<button class="mc-dir" data-act="skip-undo" data-id="${esc(s.id)}" data-step="${skipped}">${s.steps[skipped].skip.reason === RAN_OUT ? 'It was finished' : 'Undo "can\'t do it"'}</button>` : ''}${
         ticked.map(k => `<button class="mc-dir" data-act="un-ask" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>Undo ${DONE_WORD[k].toLowerCase()}${s.steps[k].again ? ' again' : ''}</button>`).join('')}<button class="mc-dir" data-act="map-route">Directions</button>${split() ? '' : '<button class="mc-dir" data-act="map-all">Show all sites</button>'}</div>`}</div>`;
   }
   geo.cardShown = null;
@@ -1062,7 +1095,7 @@ function mapCard(d) {
 const SKIP_WHY = ['Car in the way', 'Gate locked', 'Called to another site', 'Machine trouble', 'Other reason'];
 // One step in words: when it was ticked (and again), or that someone couldn't do it, or that a truck stopped but nobody pressed.
 const stepLine = st => st.at ? time(st.at) + (st.mark && st.mark.wait ? ' · waiting for signal' : '') + (st.again ? ` · again ${time(st.again.at)}${st.again.n > 1 ? ` (${st.again.n + 1} times)` : ''}` : '')
-  : st.skip ? `skipped · ${esc(st.skip.reason)} · ${esc(st.skip.by)} ${time(st.skip.at)}`
+  : st.skip ? `${st.skip.reason === RAN_OUT ? 'ran out of salt' : `skipped · ${esc(st.skip.reason)}`} · ${esc(st.skip.by)} ${time(st.skip.at)}`
   : st.gps ? st.auto ? `GPS, not ticked · ${esc(st.gps.truck)} ${time(st.gps.at)} to ${time(st.gps.depart)}` : `not confirmed · ${esc(st.gps.truck)} here ${time(st.gps.at)}` : 'not yet';
 
 // The tractor that usually plows a site (sections). It only orders the list; anyone who plows can tick any site.
@@ -1093,9 +1126,9 @@ function mapList(d) {
   const count = (n, of, word) => d.open ? `${n} of ${of} ${word}` : `${of} site${of === 1 ? '' : 's'}`;
   const row = x => {
     const s = x.s, lit = litRow(s.id), g = SNOW_GROUPS.find(q => q[0] === s.group), uid = by === 'area' && sec && s.steps.plow.need && sec.map[s.id];
-    const pills = STEPS.filter(([k]) => s.steps[k].need).map(([k, name]) => `<i class="st-${k}${s.steps[k].at ? ' y' : s.steps[k].skip ? ' k' : gpsDone(s.steps[k]) ? ' g' : ''}">${s.steps[k].at ? DONE_WORD[k] + (s.steps[k].again ? ' x' + (s.steps[k].again.n + 1) : '') : s.steps[k].skip ? "Can't" : gpsDone(s.steps[k]) ? `${DONE_WORD[k]} · GPS` : name}</i>`).join('');
+    const pills = STEPS.filter(([k]) => s.steps[k].need).map(([k, name]) => `<i class="st-${k}${s.steps[k].at ? ' y' : s.steps[k].skip ? ' k' : gpsDone(s.steps[k]) ? ' g' : ''}">${s.steps[k].at ? DONE_WORD[k] + (s.steps[k].again ? ' x' + (s.steps[k].again.n + 1) : '') : s.steps[k].skip ? s.steps[k].skip.reason === RAN_OUT ? 'Not finished' : "Can't" : gpsDone(s.steps[k]) ? `${DONE_WORD[k]} · GPS` : name}</i>`).join('');
     const now = s.now && s.now.length ? `<em class="ml-now">${esc(s.now[0].truck)} here now</em>` : '';
-    const why = x.skip ? `<em class="ml-skip">${CANT[x.skip.k][0].toUpperCase() + CANT[x.skip.k].slice(1)}: ${esc(x.skip.reason)}</em>` : '';
+    const why = s.steps.salt.skip && s.steps.salt.skip.reason === RAN_OUT ? '<em class="ml-skip">Ran out of salt, go back</em>' : x.skip ? `<em class="ml-skip">${CANT[x.skip.k][0].toUpperCase() + CANT[x.skip.k].slice(1)}: ${esc(x.skip.reason)}</em>` : '';
     const who = uid ? `<u class="ml-who${uid === myId ? ' me' : ''}">${uid === myId ? 'Yours to plow' : 'Plows: ' + esc(secName(uid))}</u>` : '';
     const end = s.done_at ? '<span class="ml-end ok"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>'
       : x.gps && !x.left.length ? '<span class="ml-end gps"><b>GPS</b>Not ticked</span>' : x.wait ? '<span class="ml-end wait">Not plowed</span>' : stop(x) >= 0 ? `<span class="ml-end stop"><i>${stop(x) + 1}</i></span>` : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.skip ? '<span class="ml-end skip">Skipped</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
@@ -1137,7 +1170,7 @@ function mapView() {
   const pins = d.sites.map(x => pinOf(d, x.s)), many = k => pins.filter(p => p && p.k === k).length, none = pins.filter(p => !p).length;
   const key = pins.length ? `<div class="mp-key">${pinSteps(d).slice().reverse().map(k => `<span><i style="background:${PIN[k][1]}">${PIN[k][0]}</i>${PIN[k][2]}<b>${many(k)}</b></span>`).join('')}<span><i class="no"></i>Not yet<b>${none}</b></span></div>` : '';
   const live = L.live ? '<span class="mp-live">Live</span>' : L.synced_at ? `<span class="mp-rest">Updated ${time(L.synced_at)}</span>` : '';
-  const undo = `${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)}: ${geo.undo.kind === 'skip' ? CANT[geo.undo.step] : DONE_WORD[geo.undo.step].toLowerCase() + (geo.undo.kind === 'again' ? ' again' : '')}</span><button data-act="map-undo">Undo</button></div>` : ''}`;
+  const undo = `${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)}: ${geo.undo.kind === 'skip' ? (ui.snow.sites.find(y => y.id === geo.undo.id).steps[geo.undo.step].skip || {}).reason === RAN_OUT ? 'ran out of salt' : CANT[geo.undo.step] : DONE_WORD[geo.undo.step].toLowerCase() + (geo.undo.kind === 'again' ? ' again' : '')}</span><button data-act="map-undo">Undo</button></div>` : ''}`;
   return `<div class="map-top"><b>${head}</b>${split() ? listToggle() : ''}</div>
     <div class="mapwrap">
       <div id="map-slot" class="map-slot"></div>
@@ -1723,6 +1756,15 @@ const ACTS = {
     if (!ui.err) { geo.undo = { id, step, name: s.name, at: Date.now(), until: Date.now() + 20000 }; geo.sel = null; geo.skip = null; geo.unask = null; if (geo.ask && geo.ask.id === id) geo.ask = null; render(); setTimeout(render, 2600); }
   },
   'ask-no': () => { if (geo.ask && geo.gone) delete geo.gone[geo.ask.id]; geo.ask = null; render(); },
+  'ran-out': async el => {
+    const id = el.dataset.id, x = ui.snow.sites.find(y => y.id === id);
+    if (!(await snowAct(id, 'salt', 'skip', RAN_OUT))) return;
+    geo.sel = null; geo.here = null; if (geo.ask && geo.ask.id === id) geo.ask = null; if (geo.gone) delete geo.gone[id];
+    geo.undo = { id, step: 'salt', kind: 'skip', name: x.name, at: Date.now(), until: Date.now() + 20000 };
+    toast({ title: x.name, text: 'Kept on your route. Everyone can see it.', icon: 'warn' }); render(); setTimeout(render, 2600);
+  },
+  'salt-next': () => { geo.saltNext = Date.now(); geo.sel = null; render(); },
+  'salt-no': () => { geo.saltNext = 0; geo.haveSalt = Date.now(); geo.sel = null; render(); },
   'skip-ask': el => { geo.skip = { id: el.dataset.id, step: el.dataset.step }; ui.err = ''; render(); },
   'skip-back': () => { geo.skip = null; ui.err = ''; render(); },
   'skip-pick': async el => {

@@ -712,19 +712,22 @@ function whereIs(d, x) {
 }
 // What has happened at a site, for its pin: orange P = plowed, blue S = salted, an empty pin = not plowed yet.
 // A plow driver's map is about plowing only, and a walks crew sees purple W instead: everyone's pins are about their own job. gps: seen by GPS, nobody pressed it (a dashed edge).
-const PIN = { plow: ['P', '#e8750a', 'Plowed'], salt: ['S', '#1d6bf0', 'Salted'], walk: ['W', '#7c3aed', 'Walks done'], free: ['–', '#64756b', 'No salt needed'] }; // free = nobody has to salt it
+const PIN = { plow: ['P', '#e8750a', 'Plowed'], salt: ['S', '#1d6bf0', 'Salted'], walk: ['W', '#7c3aed', 'Walks done'], free: ['–', '#64756b', 'Not needed'], todo: ['!', '#d92d20', 'Not done'] }; // free = doesn't get it, or doesn't need it tonight. todo = still to do, in red so nobody misses it
 const jobOf = d => d.mine.length === 1 ? d.mine[0] : ''; // '' = looking at everything
 const pinSteps = d => ({ plow: ['plow'], walk: ['walk'] })[jobOf(d)] || ['salt', 'plow'];
 function pinOf(d, s) {
   const k = pinSteps(d).find(q => s.steps[q].at || gpsDone(s.steps[q]));
   if (pinSteps(d).includes('salt') && k !== 'salt' && unsalted(s) && (k || jobOf(d) === 'salt')) return { k: 'free', gps: false };
+  if (!k && d.open) return { k: jobOf(d) && !s.steps[jobOf(d)].need ? 'free' : 'todo', gps: false };
   return k ? { k, gps: !s.steps[k].at } : null;
 }
+// A plow or walks driver's red pin is their own job; on everyone else's map it waits for a plow.
+const todoWord = (d, s) => ['plow', 'walk'].includes(jobOf(d)) ? 'Not done' : !s || s.steps.plow.need ? 'Not plowed' : 'Needs salt';
 function geojson(d) {
   const f = (ll, p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll[1], ll[0]] }, properties: p });
   const pl = planFor(d);
   const sites = d.sites.map(x => { const p = pinOf(d, x.s), n = pl ? pl.ids.indexOf(x.s.id) + 1 : 0; return f(x.ll, { n: n ? String(n) : '', id: x.s.id, name: x.s.name, pin: p ? `pin-${p.k}${p.gps ? '-gps' : ''}` : 'pin-none',
-    step: p ? p.k : 'none', word: p ? PIN[p.k][2] : 'Not yet', sort: p ? p.k === 'plow' ? 50 - n : 2 : 1 }); });
+    step: p ? p.k : 'none', word: p ? p.k === 'todo' ? todoWord(d, x.s) : PIN[p.k][2] : 'Not yet', sort: !p ? 1 : p.k === 'todo' ? jobOf(d) === 'salt' ? 9 : 100 - n : p.k === 'plow' ? 50 - n : 2 }); }); // what is left for you lies on top, and its name goes on first
   // A bubble opens toward the middle of the map, so it doesn't run off the edge or under the buttons.
   const side = x => geo.map && geo.map.project([x.t.lng, x.t.lat]).x > geo.map.getContainer().clientWidth * .5 ? 'left' : 'right';
   const trucks = d.trucks.map(x => f([x.t.lat, x.t.lng], {
@@ -801,7 +804,7 @@ async function buildLayers() {
     paint: { 'text-color': N ? '#fff' : '#14241c', 'text-halo-color': halo, 'text-halo-width': 2 } });
   // Sites go by the names the crew knows them by (the codes are only the list's index), with what happened there under it.
   m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites', filter: ['any', ['!=', ['get', 'step'], 'none'], ['>=', ['zoom'], 12.5]],
-    layout: { 'text-field': ['format', ['get', 'name'], {}, '\n', {}, ['get', 'word'], { 'font-scale': .95, 'text-color': ['match', ['get', 'step'], 'plow', N ? '#ffb368' : '#b45309', 'salt', N ? '#8fbcff' : '#1550c0', 'walk', N ? '#c9b3ff' : '#6425d0', N ? '#b9c6be' : '#55635c'] }],
+    layout: { 'text-field': ['format', ['get', 'name'], {}, '\n', {}, ['get', 'word'], { 'font-scale': .95, 'text-color': ['match', ['get', 'step'], 'plow', N ? '#ffb368' : '#b45309', 'salt', N ? '#8fbcff' : '#1550c0', 'walk', N ? '#c9b3ff' : '#6425d0', 'todo', N ? '#ff9a90' : '#b42318', N ? '#b9c6be' : '#55635c'] }],
       'text-font': bold, 'text-size': big ? 20 : 15, 'text-variable-anchor': ['top', 'bottom', 'left', 'right'], 'text-radial-offset': 1.5, 'text-justify': 'auto', 'text-max-width': 10, 'symbol-sort-key': ['-', 0, ['get', 'sort']] },
     paint: { 'text-color': N ? '#fff' : '#14241c', 'text-halo-color': halo, 'text-halo-width': 2 } }, 'site'); // under the pins, so a name never covers a pin or its number
   m.addLayer({ id: 'truck-me-ring', type: 'circle', source: 'trucks', filter: ['==', ['get', 'me'], true],
@@ -811,11 +814,12 @@ async function buildLayers() {
     'circle-color': ['case', ['==', ['get', 'me'], true], C.me, ['==', ['get', 'yard'], true], N ? '#2f6b4a' : '#123d2a', N ? '#4b685c' : C.truck],
     'circle-opacity': ['case', ['==', ['get', 'stale'], true], .4, 1],
     'circle-stroke-color': N ? '#e8ece9' : '#fff', 'circle-stroke-width': 3 } });
-  m.addLayer({ id: 'truck-icon', type: 'symbol', source: 'trucks', filter: ['!=', ['get', 'yard'], true],
+  // Your own arrow sits exactly where you are. Any other machine stands just beside its spot, so the site's pin under it still shows.
+  for (const [id, mine, off] of [['truck-others', false, [20, 20]], ['truck-icon', true, [0, 0]]]) m.addLayer({ id, type: 'symbol', source: 'trucks', filter: ['all', ['!=', ['get', 'yard'], true], ['==', ['get', 'me'], mine]],
     layout: { 'icon-image': ['case', ['==', ['get', 'me'], true], 'jwg-me', ['match', ['get', 'does'], 'plow', 'jwg-plow', 'salt', 'jwg-salt', 'walk', 'jwg-walk', 'jwg-other']],
       'icon-size': ['interpolate', ['linear'], ['zoom'], 10, big ? 1 : .85, 14, big ? 1.5 : 1.25, 18, big ? 1.5 : 1.25], 'icon-rotate': ['get', 'bearing'],
       'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
-    paint: { 'icon-opacity': ['case', ['==', ['get', 'stale'], true], .45, 1] } });
+    paint: { 'icon-translate': off, 'icon-opacity': ['case', ['==', ['get', 'stale'], true], .45, 1] } });
   m.addLayer({ id: 'yard-count', type: 'symbol', source: 'trucks', filter: ['==', ['get', 'yard'], true],
     layout: { 'text-field': ['get', 'count'], 'text-font': bold, 'text-size': big ? 18 : 15, 'text-allow-overlap': true },
     paint: { 'text-color': '#fff' } });
@@ -829,12 +833,12 @@ async function buildLayers() {
       'text-font': bold, 'text-size': 18, 'text-max-width': 14, 'text-line-height': 1.15,
       'text-variable-anchor-offset': ['match', ['get', 'side'], 'left', ['literal', spots('right', 'left')], ['literal', spots('left', 'right')]], 'text-justify': 'auto',
       'icon-image': ['concat', 'bub-', ['get', 'bub']], 'icon-text-fit': 'both', 'symbol-sort-key': ['get', 'sort'] },
-    paint: { 'text-color': words } });
+    paint: { 'text-color': words } }, 'site'); // under the sites, so a machine's name goes around a pin and never over it
   // Fat-finger taps: anything within 24 px counts.
   m.on('click', e => {
-    const p = e.point, hit = m.queryRenderedFeatures([[p.x - 24, p.y - 24], [p.x + 24, p.y + 24]], { layers: ['truck', 'truck-icon', 'site', 'depot'] });
+    const p = e.point, hit = m.queryRenderedFeatures([[p.x - 24, p.y - 24], [p.x + 24, p.y + 24]], { layers: ['truck', 'truck-icon', 'truck-others', 'site', 'depot'] });
     // The dot nearest the finger wins (crowded spots have many within reach).
-    const far = f => { const q = m.project(f.geometry.coordinates); return Math.hypot(q.x - p.x, q.y - p.y); };
+    const far = f => { const q = m.project(f.geometry.coordinates), o = f.layer.id === 'truck-others' ? 20 : 0; return Math.hypot(q.x + o - p.x, q.y + o - p.y); };
     const best = hit.sort((a, b) => far(a) - far(b))[0];
     geo.sel = !best ? null : best.layer.id === 'site' ? { site: best.properties.id } : best.layer.id === 'depot' ? { depot: best.properties.id } : best.properties.id === 'yard' ? { yard: true } : { truck: best.properties.id };
     render();
@@ -1124,6 +1128,7 @@ function usualLine(s) {
 // A plow tractor sees its own sites first, then each other tractor's; everyone else sees what still needs them first, closest first.
 // A tap shows the site on the map and in the card. On a phone it runs on under the card, which stays at the top as you scroll.
 function mapList(d) {
+  const mine = (d.trucks.find(x => x.me) || { t: {} }).t.name, hereNow = s => !s.now || !s.now.length ? '' : s.now.some(v => v.truck === mine) ? "You're here" : `${esc(s.now[0].truck)} here now`;
   if (!d.S) return '';
   const sel = geo.sel && geo.sel.site, far = x => d.me ? metres([d.me.t.lat, d.me.t.lng], x.ll) : 0;
   const sec = ui.sections, myId = tablet() ? ui.me.truck.id : d.L.my_truck, by = listBy();
@@ -1136,7 +1141,7 @@ function mapList(d) {
   const row = x => {
     const s = x.s, lit = litRow(s.id), g = SNOW_GROUPS.find(q => q[0] === s.group), uid = by === 'area' && sec && s.steps.plow.need && sec.map[s.id];
     const pills = STEPS.filter(([k]) => s.steps[k].need).map(([k, name]) => `<i class="st-${k}${s.steps[k].at ? ' y' : s.steps[k].skip ? ' k' : gpsDone(s.steps[k]) ? ' g' : ''}">${s.steps[k].at ? DONE_WORD[k] + (s.steps[k].again ? ' x' + (s.steps[k].again.n + 1) : '') : s.steps[k].skip ? s.steps[k].skip.reason === RAN_OUT ? 'Not finished' : s.steps[k].skip.reason === NO_NEED ? 'No salt needed' : "Can't" : gpsDone(s.steps[k]) ? `${DONE_WORD[k]} · GPS` : name}</i>`).join('');
-    const now = s.now && s.now.length ? `<em class="ml-now">${esc(s.now[0].truck)} here now</em>` : '';
+    const now = hereNow(s) ? `<em class="ml-now">${hereNow(s)}</em>` : '';
     const why = s.steps.salt.skip && s.steps.salt.skip.reason === RAN_OUT ? '<em class="ml-skip">Ran out of salt, go back</em>' : x.skip ? `<em class="ml-skip">${CANT[x.skip.k][0].toUpperCase() + CANT[x.skip.k].slice(1)}: ${esc(x.skip.reason)}</em>` : '';
     const who = uid ? `<u class="ml-who${uid === myId ? ' me' : ''}">${uid === myId ? 'Yours to plow' : 'Plows: ' + esc(secName(uid))}</u>` : '';
     const end = s.done_at ? '<span class="ml-end ok"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Done</span>'
@@ -1159,7 +1164,7 @@ function mapList(d) {
       : saltRun && !job && unsalted(s) ? 'No salt needed' : salter ? x.wait ? 'Not plowed yet' : k === 'plow' ? 'Plowed. Needs salt' : 'Needs salt' : job ? TODO[job] : saltRun ? 'Needs salt' : 'Not plowed yet';
     const whose = job === 'plow' && !end && sec && sec.map[s.id] && sec.map[s.id] !== myId ? `${esc(secName(sec.map[s.id]))}'s site` : '';
     const more = salter ? '' : ['plow', 'walk', 'salt'].filter(q => q !== on && st[q].need && did(s, q) && !(on === 'salt' && q === 'plow')).map(q => ({ plow: 'plowed', walk: 'walks done', salt: 'salted too' })[q]).join(', ');
-    const extra = [whose, more, s.now && s.now.length ? `${esc(s.now[0].truck)} here now` : ''].filter(Boolean).join(' · ').replace(/^[a-z]/, c => c.toUpperCase());
+    const extra = [whose, more, hereNow(s)].filter(Boolean).join(' · ').replace(/^[a-z]/, c => c.toUpperCase());
     return `<button class="ml mr mr-${k}${end ? ' mr-end' : ''}${sel === s.id ? ' on' : ''}${lit ? lit.cls : ''}"${p ? ` style="--pin:${PIN[k][1]}"` : ''} data-act="map-pick" data-id="${esc(s.id)}"><span class="mk mk-${k}${p && p.gps ? ' g' : ''}">${p ? PIN[k][0] : ''}${n ? `<b>${n}</b>` : ''}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `<em class="mr-w">${main}${extra ? `<small>${extra}</small>` : ''}</em>`}</span>${lit ? lit.icon : ''}</button>`;
   };
   const line = d.open ? jobRow : row;
@@ -1201,7 +1206,7 @@ function mapView() {
     : `${d.S.sites.filter(s => s.done_at).length} of ${d.S.sites.length} done`;
   // The key to the pins, with how many of each: on the map, so nobody has to guess a colour.
   const pins = d.sites.map(x => pinOf(d, x.s)), many = k => pins.filter(p => p && p.k === k).length, none = pins.filter(p => !p).length;
-  const key = pins.length ? `<div class="mp-key${many('free') ? ' four' : ''}">${[...pinSteps(d).slice().reverse(), ...(many('free') ? ['free'] : [])].map(k => `<span><i style="background:${PIN[k][1]}">${PIN[k][0]}</i>${k === 'free' ? 'No salt' : PIN[k][2]}<b>${many(k)}</b></span>`).join('')}<span><i class="no"></i>Not yet<b>${none}</b></span></div>` : '';
+  const key = pins.length ? `<div class="mp-key${pinSteps(d).length > 1 || many('free') ? ' four' : ''}">${[...pinSteps(d).slice().reverse(), ...['free', 'todo'].filter(many)].map(k => `<span><i style="background:${PIN[k][1]}">${PIN[k][0]}</i>${k === 'free' ? 'No salt' : k === 'todo' ? todoWord(d) : PIN[k][2]}<b>${many(k)}</b></span>`).join('')}${none ? `<span><i class="no"></i>Not yet<b>${none}</b></span>` : ''}</div>` : '';
   const live = L.live ? '<span class="mp-live">Live</span>' : L.synced_at ? `<span class="mp-rest">Updated ${time(L.synced_at)}</span>` : '';
   const undo = `${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)}: ${geo.undo.kind === 'skip' ? (({ [RAN_OUT]: 'ran out of salt', [NO_NEED]: "doesn't need salt" })[(ui.snow.sites.find(y => y.id === geo.undo.id).steps[geo.undo.step].skip || {}).reason] || CANT[geo.undo.step]) : DONE_WORD[geo.undo.step].toLowerCase() + (geo.undo.kind === 'again' ? ' again' : '')}</span><button data-act="map-undo">Undo</button></div>` : ''}`;
   return `<div class="map-top"><b>${head}</b>${split() ? listToggle() : ''}</div>

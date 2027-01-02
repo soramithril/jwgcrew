@@ -546,6 +546,7 @@ const MAPLIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl
 // Few colours, each with one meaning. Sites: orange = still needs you, green = done, grey = someone else's job.
 // Trucks are all one dark colour (the label says who and what); yours is bright blue, like "you are here".
 const C = { need: '#ea580c', done: '#17a45c', todo: '#9aa6a0', truck: '#1a3127', me: '#2563eb' };
+const DID_WORD = { plow: 'I plowed it', walk: 'I did the walks', salt: 'I salted it' }; // on the button: what you did, so it can't be read as what is already done
 const DONE_WORD = { plow: 'Plowed', walk: 'Walks done', salt: 'Salted' };
 const YARD_PT = [44.40399, -79.69155], YARD_M = 250, STALE_MIN = 120, GONE_H = 12;
 const geo = { map: null, el: null, ready: false, fitted: false, loading: null, got: 0, sel: null, undo: null, night: false, lock: null, route: null };
@@ -1047,7 +1048,7 @@ function mapCard(d) {
       return `<div class="mc ask${fresh ? ' fresh' : ''}">${err}
         <div class="mc-kick">You left ${esc(x.s.name)}</div><div class="mc-name">Did you finish it?</div>${askNext(d)}
         <div class="mc-btns"><button class="btn mc-done" data-act="map-done" data-id="${esc(x.s.id)}" data-step="${k}">Yes, ${DONE_WORD[k].toLowerCase()}</button><button class="btn ghost mc-no" data-act="ask-no">Not yet</button></div>
-        <div class="mc-small">${k === 'salt' ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(x.s.id)}">Ran out of salt</button>` : ''}<button class="mc-dir" data-act="skip-ask" data-id="${esc(x.s.id)}" data-step="${k}">Can't do it</button></div></div>`;
+        <div class="mc-small">${k === 'salt' && (d.L.depots || []).length ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(x.s.id)}">Ran out of salt</button>` : ''}<button class="mc-dir" data-act="skip-ask" data-id="${esc(x.s.id)}" data-step="${k}">Can't do it</button></div></div>`;
     }
   }
   const c = cardSite(d);
@@ -1063,9 +1064,9 @@ function mapCard(d) {
     const ticked = d.open ? d.mine.filter(k => s.steps[k].need && s.steps[k].at) : []; // your step, whoever ticked it
     const edit = ui.sections && ui.sections.can_edit;
     const note = s.note || edit ? `<div class="mc-usual mc-sn"><span>${s.note ? `Note: <b>${esc(s.note)}</b>` : 'No note for this site'}</span>${edit ? `<button data-act="note-edit" data-id="${esc(s.id)}">${s.note ? 'Change' : 'Add a note'}</button>` : ''}</div>` : '';
-    const doneBtns = can.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]}</button>`).join('');
+    const doneBtns = can.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DID_WORD[k]}</button>`).join('');
     // Started it but the truck went empty: one tap, here or on a site GPS already calls salted.
-    const ran = can.includes('salt') && !s.steps.salt.skip && (here || c.gps) ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(s.id)}">Ran out of salt</button>` : '';
+    const ran = (d.L.depots || []).length > 0 && can.includes('salt') && !s.steps.salt.skip && (here || c.gps) ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(s.id)}">Ran out of salt</button>` : ''; // off until db/023 is run
     const redo = s.steps.salt.skip && s.steps.salt.skip.reason === RAN_OUT ? `<p class="mc-note">Ran out of salt here at ${time(s.steps.salt.skip.at)}. Go back and finish it.</p>` : '';
     const no = cantTick(d);
     // The card is the name and the button; everything else is behind More, so the map and the list get the room (tablets too).
@@ -1076,7 +1077,7 @@ function mapCard(d) {
       ${slim ? (s.note ? `<div class="mc-usual"><span>Note: <b>${esc(s.note)}</b></span></div>` : '') : `<div class="mc-steps">${status}</div>${note}${usualLine(s)}${visitLines(s)}`}
       ${redo}${d.open ? '' : `<p class="mc-note">${start.length ? 'No run is on. Your tick starts tonight\'s run for everyone.' : d.S.callout ? 'The last run is over.' : 'No run is on.'}</p>`}
       ${doneBtns ? `<div class="mc-btns">${doneBtns}${moreBtn}</div>` : no ? `<p class="mc-note">${no.title}. ${no.text}</p><div class="mc-btns">${no.btn}</div>` : ''}
-      ${slim ? ran && `<div class="mc-small">${ran}</div>` : `<div class="mc-small">${ran}${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
+      ${slim ? ran ? `<div class="mc-small">${ran}</div>` : '' : `<div class="mc-small">${ran}${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
         cant ? `<button class="mc-dir" data-act="skip-ask" data-id="${esc(s.id)}" data-step="${cant}">Can't do it</button>` : ''}${
         skipped ? `<button class="mc-dir" data-act="skip-undo" data-id="${esc(s.id)}" data-step="${skipped}">${s.steps[skipped].skip.reason === RAN_OUT ? 'It was finished' : 'Undo "can\'t do it"'}</button>` : ''}${
         ticked.map(k => `<button class="mc-dir" data-act="un-ask" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>Undo ${DONE_WORD[k].toLowerCase()}${s.steps[k].again ? ' again' : ''}</button>`).join('')}<button class="mc-dir" data-act="map-route">Directions</button>${split() ? '' : '<button class="mc-dir" data-act="map-all">Show all sites</button>'}</div>`}</div>`;
@@ -1134,14 +1135,24 @@ function mapList(d) {
       : x.gps && !x.left.length ? '<span class="ml-end gps"><b>GPS</b>Not ticked</span>' : x.wait ? '<span class="ml-end wait">Not plowed</span>' : stop(x) >= 0 ? `<span class="ml-end stop"><i>${stop(x) + 1}</i></span>` : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.skip ? '<span class="ml-end skip">Skipped</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
     return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : x.gps ? ' gps' : ''}${lit ? lit.cls : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#566'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `${who}${now}${why}<span class="ml-steps">${pills}</span>`}</span>${lit ? lit.icon : end}</button>`;
   };
+  // A salt driver's row: the same pin, colour, word and number as on the map, so the two read as one. Salted is solid blue and crossed out.
+  const salter = d.open && d.mine.includes('salt') && !d.mine.includes('plow');
+  const saltRow = x => {
+    const s = x.s, st = s.steps, lit = litRow(s.id), p = pinOf(d, s), k = p ? p.k : 'none', n = stop(x) + 1, isNow = s.now && s.now.length ? ` · ${esc(s.now[0].truck)} here now` : '';
+    const word = k === 'salt' ? p.gps ? 'Salted (GPS)' : `Salted ${time(st.salt.at)}` : x.s.steps.salt.skip && st.salt.skip.reason === RAN_OUT ? 'Ran out of salt, go back' : x.skip && x.skip.k === 'salt' ? `Can't salt: ${esc(x.skip.reason)}`
+      : !st.salt.need ? 'No salt here' : x.wait ? 'Not plowed yet' : k === 'plow' ? 'Plowed. Needs salt' : 'Needs salt';
+    return `<button class="ml mr mr-${k}${sel === s.id ? ' on' : ''}${lit ? lit.cls : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="mk mk-${k}${p && p.gps ? ' g' : ''}"${p ? ` style="--pin:${PIN[k][1]}"` : ''}>${p ? PIN[k][0] : ''}${n ? `<b>${n}</b>` : ''}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `<em class="mr-w">${word}${isNow}</em>`}</span>${lit ? lit.icon : ''}</button>`;
+  };
+  const line = salter ? saltRow : row;
   let body;
   if (by === 'area') body = SNOW_GROUPS.map(([g, name, color]) => {
     const xs = d.sites.filter(x => x.s.group === g);
-    return xs.length ? `<div class="ml-h"><b><span class="sn-dot" style="background:${color}"></span>${esc(name)}</b><span>${count(xs.filter(x => x.s.done_at).length, xs.length, 'done')}</span></div>` + xs.map(row).join('') : '';
+    return xs.length ? `<div class="ml-h"><b><span class="sn-dot" style="background:${color}"></span>${esc(name)}</b><span>${count(xs.filter(x => x.s.done_at).length, xs.length, 'done')}</span></div>` + xs.map(line).join('') : '';
   }).join('');
-  else if (d.saltWaits) { // a salt truck on a plow night: what is ready for salt comes first
-    const xs = order(d.sites), names = ['Ready to salt', 'Not plowed yet', 'Not yours', 'Done'];
-    body = xs.map((x, i) => (i && rank(xs[i - 1]) === rank(x) ? '' : `<div class="ml-h${rank(x) ? '' : ' me'}"><b>${names[rank(x)]}</b><span>${xs.filter(q => rank(q) === rank(x)).length}</span></div>`) + row(x)).join('');
+  else if (salter) { // what to go and salt, in route order; then what the plows haven't done; what is salted is at the very bottom
+    const xs = order(d.sites), names = ['Go salt these', 'Wait, not plowed yet', 'Not on your list', 'Salted, all done'];
+    const drive = pl ? ` · ${Math.max(1, Math.round(pl.minutes + (pl.leg ? pl.leg.minutes : 0)))} min` : '';
+    body = xs.map((x, i) => (i && rank(xs[i - 1]) === rank(x) ? '' : `<div class="ml-h mr-h"><b>${names[rank(x)]}</b><span>${xs.filter(q => rank(q) === rank(x)).length}${rank(x) ? '' : drive}</span></div>`) + line(x)).join('');
   }
   else if (!sec || !Object.keys(sec.map).length || ['salt', 'walk'].includes(myDoes())) body = order(d.sites).map(row).join('');
   else {
@@ -1152,7 +1163,7 @@ function mapList(d) {
       return `<div class="ml-h${id && id === myId ? ' me' : ''}"><b>${id && id === myId ? 'Your sites' : id ? esc(secName(id)) : 'No usual tractor'}</b><span>${count(xs.filter(x => !x.s.steps.plow.need || x.s.steps.plow.at).length, xs.length, 'plowed')}</span></div>` + order(xs).map(row).join('');
     }).join('');
   }
-  if (pl && body && by === 'own') body = `<p class="ml-plan"><b>Your route</b><span>${pl.ids.length} stop${pl.ids.length === 1 ? '' : 's'}, about ${Math.max(1, Math.round(pl.minutes + (pl.leg ? pl.leg.minutes : 0)))} min driving</span></p>` + body;
+  if (pl && body && by === 'own' && !salter) body = `<p class="ml-plan"><b>Your route</b><span>${pl.ids.length} stop${pl.ids.length === 1 ? '' : 's'}, about ${Math.max(1, Math.round(pl.minutes + (pl.leg ? pl.leg.minutes : 0)))} min driving</span></p>` + body;
   const stag = geo.listFresh; geo.listFresh = false;
   return body ? `<div class="mc-list${stag ? ' stag' : ''}" id="mc-list">${body}</div>` : '';
 }
@@ -1164,7 +1175,8 @@ function mapView() {
     ? `<p role="alert">${esc(ui.err)}</p><button class="btn sm" data-act="snow-map" data-v="1">Try again</button>`
     : '<div class="spin"></div><p class="muted">Loading the map…</p>'}</div></div>`;
   const d = mapData();
-  const head = !d.S || !d.S.callout ? 'Snow sites' : !d.open ? 'Last run' : d.mine.length ? (d.own.length ? `${d.own.length} left for you` : d.leftCount ? (d.ownAny ? `Yours done · ${d.leftCount} others left` : `${d.leftCount} left for you`) : 'All done for you')
+  const toSalt = d.saltWaits ? d.sites.filter(x => x.left.length && !x.wait).length : 0;
+  const head = !d.S || !d.S.callout ? 'Snow sites' : !d.open ? 'Last run' : d.saltWaits && d.leftCount ? (toSalt ? `${toSalt} to salt` : 'Waiting on plows') : d.mine.length ? (d.own.length ? `${d.own.length} left for you` : d.leftCount ? (d.ownAny ? `Yours done · ${d.leftCount} others left` : `${d.leftCount} left for you`) : 'All done for you')
     : `${d.S.sites.filter(s => s.done_at).length} of ${d.S.sites.length} done`;
   // The key to the pins, with how many of each: on the map, so nobody has to guess a colour.
   const pins = d.sites.map(x => pinOf(d, x.s)), many = k => pins.filter(p => p && p.k === k).length, none = pins.filter(p => !p).length;

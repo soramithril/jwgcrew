@@ -1609,7 +1609,7 @@ const SCREENS = {
   },
 
   // Three steps per site: Plow (tractors), Walks (sidewalk pickups), Salt (salt trucks). Only a press of the button ticks a step; a truck's GPS stop shows as "here", not as done.
-  snow: () => mapView() + (LINK && ui.testTrucks ? foot(btn('tswitch', `${esc(ui.me.truck.name)} · Change`, 'ghost sm')) : tabs('snow')),
+  snow: () => mapView() + (LINK && ui.testTrucks && ui.testTrucks.length ? foot(btn('tswitch', `${esc(ui.me.truck.name)} · Change`, 'ghost sm')) : tabs('snow')),
 
   timeoff: () => {
     const STATUS = { pending: '<span class="pill p-org">Waiting</span>', approved: "<span class=\"pill p-ok\">OK'd</span>", denied: "<span class=\"pill p-bad\">Not OK'd</span>" };

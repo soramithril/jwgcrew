@@ -584,3 +584,9 @@ html.night .pop-in{background:#17382a;box-shadow:0 0 0 1px rgba(193,237,218,.22)
 @media (prefers-reduced-motion:reduce){.pop,.pop-in{animation:none}}
 .nx-ring{font-size:21px;font-weight:800;color:var(--ink)}
 .donehero .fel.art{display:none} /* the big check is already there; a second one sat on the hours */
+
+/* done by GPS: nobody pressed anything, so it never looks like a tick (dashed, and it says GPS) */
+.ml-steps i.g{border:2px dashed var(--c);color:var(--c);background:none}
+.ml.gps{border:2px dashed #0e7490;opacity:.9}.ml-end.gps{color:#0e7490}.ml-end.gps b{font-size:15px}
+html.night .ml.gps{border-color:#5cc9de}html.night .ml-end.gps{color:#7bd8ea}
+.mp-gps{background:#0e7490;color:#fff;border-radius:99px;padding:5px 12px;font-weight:800;font-size:14px}

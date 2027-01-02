@@ -632,3 +632,7 @@ html.night .ml.gps{border-color:#5cc9de}html.night .ml-end.gps{color:#7bd8ea}
 .ml.mr.on{border-color:#fff;box-shadow:0 0 0 3px var(--go)}
 .mr-h{padding-top:14px}.mr-h:first-child{padding-top:2px}.mr-h b{font-size:20px}.mr-h span{font-size:16px}
 .s.full.land .ml.mr{min-height:54px;padding:6px 12px}
+/* at the site: the salt driver's other two answers, big enough for cold hands */
+.mc-small.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.mc-small.two .mc-dir{min-height:60px;width:100%;margin:0;font-size:18px;line-height:1.15;border-radius:20px;padding:6px 8px;text-align:center;justify-content:center}
+.s.full.land .mc-small.two{gap:7px;margin-top:6px}.s.full.land .mc-small.two .mc-dir{min-height:48px;font-size:16px}
+.mp-key.four{gap:9px}@media(max-width:520px){.mp-key.four{left:6px;font-size:13px;gap:7px;padding-left:8px;padding-right:8px}.mp-key.four span{gap:3px}.mp-key.four i{width:17px;height:17px;font-size:11px}.mp-key.four i.no{width:12px;height:12px}}

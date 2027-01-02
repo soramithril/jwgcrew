@@ -318,6 +318,9 @@ function loadSections() {
 
 // Pop-ups live in their own layer over the app, so a redraw of the screen never cuts one off. Each slides in, waits, and slides away.
 const RAN_OUT = 'Ran out of salt'; // started but not finished: everyone sees it, and it stays on the route until it is ticked or a salt truck has been back
+const NO_NEED = "Doesn't need salt"; // the salt driver's call on site, for this run: the salt step is finished without salt
+const unsalted = s => !s.steps.salt.at && (!s.steps.salt.need || (!!s.steps.salt.skip && s.steps.salt.skip.reason === NO_NEED)); // the driver said so, or the office turned salt off there
+const skipWord = (k, sk) => sk.reason === NO_NEED ? NO_NEED : `${CANT[k][0].toUpperCase() + CANT[k].slice(1)}: ${sk.reason}`;
 const CANT = { plow: "can't plow", walk: "can't do walks", salt: "can't salt" };
 const POP = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -398,7 +401,7 @@ function tickNews(old, got) {
         ? { kind: 'done', line: `All done · ${word}${who}`, title: `${s.name} is all done!`, text: `${word}${who} · ${all} of ${got.sites.length} done`, bar: [all, got.sites.length] }
         : { kind: k, title: s.name, text: word + who, bar: [need.filter(x => x.steps[k].at).length, need.length] });
       if (!st.at && was.at && !(was.mark && was.mark.wait)) add({ kind: 'undo', title: s.name, text: `Not ${word.toLowerCase()} after all. Someone took it back.` });
-      if (!st.at && st.skip && !was.skip && !st.skip.mine) { const no = CANT[k][0].toUpperCase() + CANT[k].slice(1); if (st.skip.reason === RAN_OUT) { add({ kind: 'cant', line: `Ran out of salt, has to go back · ${st.skip.by}`, title: s.name, text: `Ran out of salt, has to go back · ${st.skip.by}`, ms: 10000 }); } else add({ kind: 'cant', line: `${no}: ${st.skip.reason} · ${st.skip.by}`, title: s.name, text: `${no}: ${st.skip.reason.toLowerCase()} · ${st.skip.by}`, ms: 10000 }); }
+      if (!st.at && st.skip && !was.skip && !st.skip.mine) { const no = CANT[k][0].toUpperCase() + CANT[k].slice(1); if (st.skip.reason === RAN_OUT) { add({ kind: 'cant', line: `Ran out of salt, has to go back · ${st.skip.by}`, title: s.name, text: `Ran out of salt, has to go back · ${st.skip.by}`, ms: 10000 }); } else if (st.skip.reason === NO_NEED) add({ kind: 'salt', title: s.name, text: `${NO_NEED} · ${st.skip.by}` }); else add({ kind: 'cant', line: `${no}: ${st.skip.reason} · ${st.skip.by}`, title: s.name, text: `${no}: ${st.skip.reason.toLowerCase()} · ${st.skip.by}`, ms: 10000 }); }
       if (st.again && st.again.n > (was.again ? was.again.n : 0) && was.at) { const last = st.again.list[st.again.list.length - 1].by; add({ kind: k, title: s.name, text: `${word} again by ${last}` }); }
     }
   }
@@ -456,7 +459,7 @@ function readGps(S) {
       if (st.skip && st.skip.reason === RAN_OUT && (s.visits || []).some(v => v.does === k && v.counts && !v.open && Date.parse(v.arrive) > Date.parse(st.skip.at))) st.skip = null; // been back since
       st.auto = S.sees_gps && !st.at && !st.skip && st.gps && !st.gps.open ? st.gps : null; }
     const need = STEPS.map(([k]) => s.steps[k]).filter(st => st.need);
-    s.gps_done = !s.done_at && need.length > 0 && need.every(st => st.at || st.auto);
+    s.gps_done = !s.done_at && need.length > 0 && need.every(st => st.at || st.auto || (st.skip && st.skip.reason === NO_NEED));
   }
 }
 function applyQueue(S) {
@@ -621,9 +624,9 @@ function mapData() {
   // A salt truck on a plow night: a site that still has to be plowed is not ready for salt yet.
   const saltWaits = open && S.callout.kind === 'snow' && mine.includes('salt') && !mine.includes('plow');
   const waitFor = s => saltWaits && leftFor(s).includes('salt') && s.steps.plow.need && !s.steps.plow.at && !gpsDone(s.steps.plow) && !s.steps.plow.skip;
-  const skipOf = s => { const k = STEPS.map(([q]) => q).find(q => s.steps[q].need && !s.steps[q].at && s.steps[q].skip && s.steps[q].skip.reason !== RAN_OUT); return k ? { k, ...s.steps[k].skip } : null; };
+  const skipOf = s => { const k = STEPS.map(([q]) => q).find(q => s.steps[q].need && !s.steps[q].at && s.steps[q].skip && ![RAN_OUT, NO_NEED].includes(s.steps[q].skip.reason)); return k ? { k, ...s.steps[k].skip } : null; };
   // For a truck with a job, "done" means your step is done there; otherwise it means the site is done.
-  const mineDone = s => mine.length > 0 && mine.some(k => s.steps[k].need) && mine.every(k => !s.steps[k].need || s.steps[k].at);
+  const mineDone = s => mine.length > 0 && mine.some(k => s.steps[k].need) && mine.every(k => !s.steps[k].need || s.steps[k].at || (k === 'salt' && unsalted(s)));
   const mineGps = s => !mineDone(s) && mine.length > 0 && mine.some(k => s.steps[k].need) && mine.every(k => !s.steps[k].need || s.steps[k].at || gpsDone(s.steps[k]));
   const sites = (S ? S.sites : []).filter(s => L.sites[s.id]).map(s => ({ s, ll: L.sites[s.id], todo: todoFor(s), left: leftFor(s), wait: waitFor(s), skip: skipOf(s), mineDone: mineDone(s), gps: !s.done_at && (s.gps_done || mineGps(s)) }));
   const now = Date.now();
@@ -709,11 +712,12 @@ function whereIs(d, x) {
 }
 // What has happened at a site, for its pin: orange P = plowed, blue S = salted, an empty pin = not plowed yet.
 // A plow driver's map is about plowing only, and a walks crew sees purple W instead: everyone's pins are about their own job. gps: seen by GPS, nobody pressed it (a dashed edge).
-const PIN = { plow: ['P', '#e8750a', 'Plowed'], salt: ['S', '#1d6bf0', 'Salted'], walk: ['W', '#7c3aed', 'Walks done'] };
+const PIN = { plow: ['P', '#e8750a', 'Plowed'], salt: ['S', '#1d6bf0', 'Salted'], walk: ['W', '#7c3aed', 'Walks done'], free: ['–', '#64756b', 'No salt needed'] }; // free = nobody has to salt it
 const jobOf = d => d.mine.length === 1 ? d.mine[0] : ''; // '' = looking at everything
 const pinSteps = d => ({ plow: ['plow'], walk: ['walk'] })[jobOf(d)] || ['salt', 'plow'];
 function pinOf(d, s) {
   const k = pinSteps(d).find(q => s.steps[q].at || gpsDone(s.steps[q]));
+  if (pinSteps(d).includes('salt') && k !== 'salt' && unsalted(s) && (k || jobOf(d) === 'salt')) return { k: 'free', gps: false };
   return k ? { k, gps: !s.steps[k].at } : null;
 }
 function geojson(d) {
@@ -1049,7 +1053,7 @@ function mapCard(d) {
       return `<div class="mc ask${fresh ? ' fresh' : ''}">${err}
         <div class="mc-kick">You left ${esc(x.s.name)}</div><div class="mc-name">Did you finish it?</div>${askNext(d)}
         <div class="mc-btns"><button class="btn mc-done" data-act="map-done" data-id="${esc(x.s.id)}" data-step="${k}">Yes, ${DONE_WORD[k].toLowerCase()}</button><button class="btn ghost mc-no" data-act="ask-no">Not yet</button></div>
-        <div class="mc-small">${k === 'salt' && (d.L.depots || []).length ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(x.s.id)}">Ran out of salt</button>` : ''}<button class="mc-dir" data-act="skip-ask" data-id="${esc(x.s.id)}" data-step="${k}">Can't do it</button></div></div>`;
+        <div class="mc-small${k === 'salt' ? ' two' : ''}">${k === 'salt' ? `<button class="mc-dir" data-act="no-salt" data-id="${esc(x.s.id)}">Doesn't need salt</button>` : ''}${k === 'salt' && (d.L.depots || []).length ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(x.s.id)}">Ran out of salt</button>` : ''}<button class="mc-dir" data-act="skip-ask" data-id="${esc(x.s.id)}" data-step="${k}">Can't do it</button></div></div>`;
     }
   }
   const c = cardSite(d);
@@ -1060,7 +1064,8 @@ function mapCard(d) {
     const start = d.open ? [] : STEPS.filter(([k]) => ((d.S && d.S.my_steps) || []).includes(k) && s.steps[k].need).map(([k]) => k);
     const fresh = geo.cardShown !== s.id; geo.cardShown = s.id;
     const here = geo.here && geo.here.id === s.id;
-    const can = d.open ? c.todo : start, cant = can.find(k => !s.steps[k].skip), skipped = can.find(k => s.steps[k].skip);
+    // The office turned salt off here, but it can still be salted on a bad night.
+    const can = d.open ? jobOf(d) === 'salt' && !s.steps.salt.need && !s.steps.salt.at ? ['salt'] : c.todo : start, cant = can.find(k => !s.steps[k].skip), skipped = can.find(k => s.steps[k].skip);
     const again = d.open ? d.mine.filter(k => s.steps[k].need && s.steps[k].at && !(s.steps[k].mark && s.steps[k].mark.wait)) : [];
     const ticked = d.open ? d.mine.filter(k => s.steps[k].need && s.steps[k].at) : []; // your step, whoever ticked it
     const edit = ui.sections && ui.sections.can_edit;
@@ -1068,19 +1073,21 @@ function mapCard(d) {
     const doneBtns = can.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DID_WORD[k]}</button>`).join('');
     // Started it but the truck went empty: one tap, here or on a site GPS already calls salted. Anywhere else it is under More.
     const ran = (d.L.depots || []).length > 0 && can.includes('salt') && !s.steps.salt.skip ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(s.id)}">Ran out of salt</button>` : '';
+    // The driver looked and it doesn't need any: their call, for this run.
+    const noSalt = d.open && can.includes('salt') && !unsalted(s) ? `<button class="mc-dir" data-act="no-salt" data-id="${esc(s.id)}">Doesn't need salt</button>` : '';
     const redo = s.steps.salt.skip && s.steps.salt.skip.reason === RAN_OUT ? `<p class="mc-note">Ran out of salt here at ${time(s.steps.salt.skip.at)}. Go back and finish it.</p>` : '';
     const no = cantTick(d);
     // The card is the name and the button; everything else is behind More, so the map and the list get the room (tablets too).
     const slim = doneBtns && geo.more !== s.id, moreBtn = doneBtns ? `<button class="btn ghost mc-more" data-act="map-more" data-id="${esc(s.id)}" aria-expanded="${!slim}">${slim ? 'More' : 'Less'}</button>` : '';
     return `<div class="mc${fresh ? ' fresh' : ''}${slim ? ' slim' : ''}">${err}${c.next ? '' : '<button class="mc-x" data-act="map-close" aria-label="Close">Close</button>'}
-      <div class="mc-kick">${here ? "You're here" : c.next ? pl ? 'Next stop' : 'Next for you' : c.wait ? 'Not plowed yet' : c.left.length ? 'Needs you' : c.skip ? 'Skipped' : s.done_at ? 'Done' : c.gps ? 'Done by GPS, not ticked' : 'Site'}${here ? '' : rt ? ` · ${routeText(rt)}${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
+      <div class="mc-kick">${here ? "You're here" : c.next ? pl ? 'Next stop' : 'Next for you' : c.wait ? 'Not plowed yet' : c.left.length ? 'Needs you' : jobOf(d) === 'salt' && unsalted(s) ? 'No salt needed' : c.skip ? 'Skipped' : s.done_at ? 'Done' : c.gps ? 'Done by GPS, not ticked' : 'Site'}${here ? '' : rt ? ` · ${routeText(rt)}${d.me ? '' : ' from the yard'}` : dist ? ` · ${dist} away` : ''}</div>
       <div class="mc-name">${esc(s.name)}</div>
       ${slim ? (s.note ? `<div class="mc-usual"><span>Note: <b>${esc(s.note)}</b></span></div>` : '') : `<div class="mc-steps">${status}</div>${note}${usualLine(s)}${visitLines(s)}`}
       ${redo}${d.open ? '' : `<p class="mc-note">${start.length ? 'No run is on. Your tick starts tonight\'s run for everyone.' : d.S.callout ? 'The last run is over.' : 'No run is on.'}</p>`}
       ${doneBtns ? `<div class="mc-btns">${doneBtns}${moreBtn}</div>` : no ? `<p class="mc-note">${no.title}. ${no.text}</p><div class="mc-btns">${no.btn}</div>` : ''}
-      ${slim ? ran && (here || c.gps) ? `<div class="mc-small">${ran}</div>` : '' : `<div class="mc-small">${ran}${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
+      ${slim ? (noSalt || ran) && (here || c.gps) ? `<div class="mc-small two">${noSalt}${ran}</div>` : '' : `<div class="mc-small">${noSalt}${ran}${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
         cant ? `<button class="mc-dir" data-act="skip-ask" data-id="${esc(s.id)}" data-step="${cant}">Can't do it</button>` : ''}${
-        skipped ? `<button class="mc-dir" data-act="skip-undo" data-id="${esc(s.id)}" data-step="${skipped}">${s.steps[skipped].skip.reason === RAN_OUT ? 'It was finished' : 'Undo "can\'t do it"'}</button>` : ''}${
+        skipped ? `<button class="mc-dir" data-act="skip-undo" data-id="${esc(s.id)}" data-step="${skipped}">${s.steps[skipped].skip.reason === RAN_OUT ? 'It was finished' : s.steps[skipped].skip.reason === NO_NEED ? 'It does need salt' : 'Undo "can\'t do it"'}</button>` : ''}${
         ticked.map(k => `<button class="mc-dir" data-act="un-ask" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>Undo ${DONE_WORD[k].toLowerCase()}${s.steps[k].again ? ' again' : ''}</button>`).join('')}<button class="mc-dir" data-act="map-route">Directions</button>${split() ? '' : '<button class="mc-dir" data-act="map-all">Show all sites</button>'}</div>`}</div>`;
   }
   geo.cardShown = null;
@@ -1097,7 +1104,7 @@ function mapCard(d) {
 const SKIP_WHY = ['Car in the way', 'Gate locked', 'Called to another site', 'Machine trouble', 'Other reason'];
 // One step in words: when it was ticked (and again), or that someone couldn't do it, or that a truck stopped but nobody pressed.
 const stepLine = st => st.at ? time(st.at) + (st.mark && st.mark.wait ? ' · waiting for signal' : '') + (st.again ? ` · again ${time(st.again.at)}${st.again.n > 1 ? ` (${st.again.n + 1} times)` : ''}` : '')
-  : st.skip ? `${st.skip.reason === RAN_OUT ? 'ran out of salt' : `skipped · ${esc(st.skip.reason)}`} · ${esc(st.skip.by)} ${time(st.skip.at)}`
+  : st.skip ? `${st.skip.reason === RAN_OUT ? 'ran out of salt' : st.skip.reason === NO_NEED ? 'not needed' : `skipped · ${esc(st.skip.reason)}`} · ${esc(st.skip.by)} ${time(st.skip.at)}`
   : st.gps ? st.auto ? `GPS, not ticked · ${esc(st.gps.truck)} ${time(st.gps.at)} to ${time(st.gps.depart)}` : `not confirmed · ${esc(st.gps.truck)} here ${time(st.gps.at)}` : 'not yet';
 
 // The tractor that usually plows a site (sections). It only orders the list; anyone who plows can tick any site.
@@ -1128,7 +1135,7 @@ function mapList(d) {
   const count = (n, of, word) => d.open ? `${n} of ${of} ${word}` : `${of} site${of === 1 ? '' : 's'}`;
   const row = x => {
     const s = x.s, lit = litRow(s.id), g = SNOW_GROUPS.find(q => q[0] === s.group), uid = by === 'area' && sec && s.steps.plow.need && sec.map[s.id];
-    const pills = STEPS.filter(([k]) => s.steps[k].need).map(([k, name]) => `<i class="st-${k}${s.steps[k].at ? ' y' : s.steps[k].skip ? ' k' : gpsDone(s.steps[k]) ? ' g' : ''}">${s.steps[k].at ? DONE_WORD[k] + (s.steps[k].again ? ' x' + (s.steps[k].again.n + 1) : '') : s.steps[k].skip ? s.steps[k].skip.reason === RAN_OUT ? 'Not finished' : "Can't" : gpsDone(s.steps[k]) ? `${DONE_WORD[k]} · GPS` : name}</i>`).join('');
+    const pills = STEPS.filter(([k]) => s.steps[k].need).map(([k, name]) => `<i class="st-${k}${s.steps[k].at ? ' y' : s.steps[k].skip ? ' k' : gpsDone(s.steps[k]) ? ' g' : ''}">${s.steps[k].at ? DONE_WORD[k] + (s.steps[k].again ? ' x' + (s.steps[k].again.n + 1) : '') : s.steps[k].skip ? s.steps[k].skip.reason === RAN_OUT ? 'Not finished' : s.steps[k].skip.reason === NO_NEED ? 'No salt needed' : "Can't" : gpsDone(s.steps[k]) ? `${DONE_WORD[k]} · GPS` : name}</i>`).join('');
     const now = s.now && s.now.length ? `<em class="ml-now">${esc(s.now[0].truck)} here now</em>` : '';
     const why = s.steps.salt.skip && s.steps.salt.skip.reason === RAN_OUT ? '<em class="ml-skip">Ran out of salt, go back</em>' : x.skip ? `<em class="ml-skip">${CANT[x.skip.k][0].toUpperCase() + CANT[x.skip.k].slice(1)}: ${esc(x.skip.reason)}</em>` : '';
     const who = uid ? `<u class="ml-who${uid === myId ? ' me' : ''}">${uid === myId ? 'Yours to plow' : 'Plows: ' + esc(secName(uid))}</u>` : '';
@@ -1140,16 +1147,16 @@ function mapList(d) {
   // Each row has the same pin, colour and number as on the map. What the others did there is a small word after it.
   const job = jobOf(d), salter = job === 'salt', TODO = { plow: 'Needs plowing', walk: 'Needs walks', salt: 'Needs salt' };
   const did = (s, k) => !!s.steps[k].at || gpsDone(s.steps[k]), saltRun = d.S.callout && d.S.callout.kind === 'salt';
-  const all3 = x => did(x.s, 'salt') ? 3 : did(x.s, 'plow') ? x.s.steps.salt.need ? 1 : 3 : 0; // nobody's job in particular: how far along the site is
-  const jobRank = x => !job ? all3(x) : !x.s.steps[job].need ? 2 : did(x.s, job) && !x.left.length ? 3 : !x.left.length ? 2
+  const all3 = x => did(x.s, 'salt') ? 3 : did(x.s, 'plow') ? unsalted(x.s) ? 2.5 : 1 : saltRun && unsalted(x.s) ? 2.5 : 0; // nobody's job in particular: how far along the site is
+  const jobRank = x => !job ? all3(x) : (salter && unsalted(x.s)) || !x.s.steps[job].need ? 2.5 : did(x.s, job) && !x.left.length ? 3 : !x.left.length ? 2
     : x.wait || (job === 'plow' && d.own.length && !d.own.some(o => o.s.id === x.s.id)) ? 1 : 0;
   const jobRow = x => {
     const s = x.s, st = s.steps, lit = litRow(s.id), p = pinOf(d, s), k = p ? p.k : 'none', n = stop(x) + 1, end = jobRank(x) === 3;
     const on = job || (did(s, 'salt') ? 'salt' : did(s, 'plow') ? 'plow' : ''), skip = job ? st[job].skip : x.skip;
-    const main = job && !st[job].need ? `No ${job === 'walk' ? 'walks' : job === 'plow' ? 'plowing' : 'salt'} here`
-      : on && did(s, on) ? `${DONE_WORD[on]}${st[on].at ? ` ${time(st[on].at)}` : ' (GPS)'}${!job && on === 'plow' && st.salt.need ? '. Needs salt' : ''}`
-      : skip && skip.reason === RAN_OUT ? 'Ran out of salt, go back' : skip ? `${CANT[job || skip.k][0].toUpperCase() + CANT[job || skip.k].slice(1)}: ${esc(skip.reason)}`
-      : salter ? x.wait ? 'Not plowed yet' : k === 'plow' ? 'Plowed. Needs salt' : 'Needs salt' : job ? TODO[job] : saltRun ? 'Needs salt' : 'Not plowed yet';
+    const main = salter && unsalted(s) ? st.salt.skip ? `${NO_NEED} · ${esc(st.salt.skip.by)}` : 'Usually no salt' : job && !st[job].need ? `No ${job === 'walk' ? 'walks' : job === 'plow' ? 'plowing' : 'salt'} here`
+      : on && did(s, on) ? `${DONE_WORD[on]}${st[on].at ? ` ${time(st[on].at)}` : ' (GPS)'}${!job && on === 'plow' ? unsalted(s) ? '. No salt needed' : '. Needs salt' : ''}`
+      : skip && skip.reason === RAN_OUT ? 'Ran out of salt, go back' : skip ? esc(skipWord(job || skip.k, skip))
+      : saltRun && !job && unsalted(s) ? 'No salt needed' : salter ? x.wait ? 'Not plowed yet' : k === 'plow' ? 'Plowed. Needs salt' : 'Needs salt' : job ? TODO[job] : saltRun ? 'Needs salt' : 'Not plowed yet';
     const whose = job === 'plow' && !end && sec && sec.map[s.id] && sec.map[s.id] !== myId ? `${esc(secName(sec.map[s.id]))}'s site` : '';
     const more = salter ? '' : ['plow', 'walk', 'salt'].filter(q => q !== on && st[q].need && did(s, q) && !(on === 'salt' && q === 'plow')).map(q => ({ plow: 'plowed', walk: 'walks done', salt: 'salted too' })[q]).join(', ');
     const extra = [whose, more, s.now && s.now.length ? `${esc(s.now[0].truck)} here now` : ''].filter(Boolean).join(' · ').replace(/^[a-z]/, c => c.toUpperCase());
@@ -1162,11 +1169,12 @@ function mapList(d) {
     return xs.length ? `<div class="ml-h"><b><span class="sn-dot" style="background:${color}"></span>${esc(name)}</b><span>${count(xs.filter(x => x.s.done_at).length, xs.length, 'done')}</span></div>` + xs.map(line).join('') : '';
   }).join('');
   else if (d.open) {
-    const names = { salt: ['Go salt these', 'Wait, not plowed yet', 'Not on your list', 'Salted, all done'], walk: ['Do these walks', '', 'Not on your list', 'Walks done'],
-      plow: [d.ownAny && !d.own.length ? 'Yours are done, these are left' : 'Go plow these', 'Other tractors\' sites', 'Not on your list', 'Plowed, all done'],
+    const free = { salt: 'No salt needed', walk: 'No walks needed', plow: 'No plowing needed', '': 'No salt needed' }[job];
+    const names = { salt: ['Go salt these', 'Wait, not plowed yet', 'Skipped', 'Salted, all done'], walk: ['Do these walks', '', 'Skipped', 'Walks done'],
+      plow: [d.ownAny && !d.own.length ? 'Yours are done, these are left' : 'Go plow these', 'Other tractors\' sites', 'Skipped', 'Plowed, all done'],
       '': [saltRun ? 'Not salted yet' : 'Not plowed yet', 'Plowed, needs salt', '', saltRun ? 'Salted, all done' : 'All done'] }[job];
     const xs = order(d.sites), drive = pl ? ` · ${Math.max(1, Math.round(pl.minutes + (pl.leg ? pl.leg.minutes : 0)))} min` : '';
-    body = xs.map((x, i) => (i && rank(xs[i - 1]) === rank(x) ? '' : `<div class="ml-h mr-h"><b>${names[rank(x)]}</b><span>${xs.filter(q => rank(q) === rank(x)).length}${rank(x) ? '' : drive}</span></div>`) + line(x)).join('');
+    body = xs.map((x, i) => (i && rank(xs[i - 1]) === rank(x) ? '' : `<div class="ml-h mr-h"><b>${names[rank(x)] || free}</b><span>${xs.filter(q => rank(q) === rank(x)).length}${rank(x) ? '' : drive}</span></div>`) + line(x)).join('');
   }
   else if (!sec || !Object.keys(sec.map).length || ['salt', 'walk'].includes(myDoes())) body = order(d.sites).map(row).join('');
   else {
@@ -1193,9 +1201,9 @@ function mapView() {
     : `${d.S.sites.filter(s => s.done_at).length} of ${d.S.sites.length} done`;
   // The key to the pins, with how many of each: on the map, so nobody has to guess a colour.
   const pins = d.sites.map(x => pinOf(d, x.s)), many = k => pins.filter(p => p && p.k === k).length, none = pins.filter(p => !p).length;
-  const key = pins.length ? `<div class="mp-key">${pinSteps(d).slice().reverse().map(k => `<span><i style="background:${PIN[k][1]}">${PIN[k][0]}</i>${PIN[k][2]}<b>${many(k)}</b></span>`).join('')}<span><i class="no"></i>Not yet<b>${none}</b></span></div>` : '';
+  const key = pins.length ? `<div class="mp-key${many('free') ? ' four' : ''}">${[...pinSteps(d).slice().reverse(), ...(many('free') ? ['free'] : [])].map(k => `<span><i style="background:${PIN[k][1]}">${PIN[k][0]}</i>${k === 'free' ? 'No salt' : PIN[k][2]}<b>${many(k)}</b></span>`).join('')}<span><i class="no"></i>Not yet<b>${none}</b></span></div>` : '';
   const live = L.live ? '<span class="mp-live">Live</span>' : L.synced_at ? `<span class="mp-rest">Updated ${time(L.synced_at)}</span>` : '';
-  const undo = `${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)}: ${geo.undo.kind === 'skip' ? (ui.snow.sites.find(y => y.id === geo.undo.id).steps[geo.undo.step].skip || {}).reason === RAN_OUT ? 'ran out of salt' : CANT[geo.undo.step] : DONE_WORD[geo.undo.step].toLowerCase() + (geo.undo.kind === 'again' ? ' again' : '')}</span><button data-act="map-undo">Undo</button></div>` : ''}`;
+  const undo = `${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)}: ${geo.undo.kind === 'skip' ? (({ [RAN_OUT]: 'ran out of salt', [NO_NEED]: "doesn't need salt" })[(ui.snow.sites.find(y => y.id === geo.undo.id).steps[geo.undo.step].skip || {}).reason] || CANT[geo.undo.step]) : DONE_WORD[geo.undo.step].toLowerCase() + (geo.undo.kind === 'again' ? ' again' : '')}</span><button data-act="map-undo">Undo</button></div>` : ''}`;
   return `<div class="map-top"><b>${head}</b>${split() ? listToggle() : ''}</div>
     <div class="mapwrap">
       <div id="map-slot" class="map-slot"></div>
@@ -1790,6 +1798,13 @@ const ACTS = {
   },
   'salt-next': () => { geo.saltNext = Date.now(); geo.sel = null; render(); },
   'salt-no': () => { geo.saltNext = 0; geo.haveSalt = Date.now(); geo.sel = null; render(); },
+  'no-salt': async el => {
+    const id = el.dataset.id, x = ui.snow.sites.find(y => y.id === id);
+    if (!(await snowAct(id, 'salt', 'skip', NO_NEED))) return;
+    geo.sel = null; if (geo.ask && geo.ask.id === id) geo.ask = null;
+    geo.undo = { id, step: 'salt', kind: 'skip', name: x.name, at: Date.now(), until: Date.now() + 20000 };
+    toast({ title: x.name, text: 'No salt needed. Everyone can see it.', step: 'salt' }); render(); setTimeout(render, 2600);
+  },
   'skip-ask': el => { geo.skip = { id: el.dataset.id, step: el.dataset.step }; ui.err = ''; render(); },
   'skip-back': () => { geo.skip = null; ui.err = ''; render(); },
   'skip-pick': async el => {

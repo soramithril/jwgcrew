@@ -708,9 +708,10 @@ function whereIs(d, x) {
   return at ? `at ${at.q.s.name}` : x.t.driving ? 'driving' : '';
 }
 // What has happened at a site, for its pin: orange P = plowed, blue S = salted, an empty pin = not plowed yet.
-// A walks crew sees purple W instead. gps: seen by GPS, nobody pressed it (a dashed edge).
+// A plow driver's map is about plowing only, and a walks crew sees purple W instead: everyone's pins are about their own job. gps: seen by GPS, nobody pressed it (a dashed edge).
 const PIN = { plow: ['P', '#e8750a', 'Plowed'], salt: ['S', '#1d6bf0', 'Salted'], walk: ['W', '#7c3aed', 'Walks done'] };
-const pinSteps = d => d.mine.includes('walk') && !d.mine.includes('plow') && !d.mine.includes('salt') ? ['walk'] : ['salt', 'plow'];
+const jobOf = d => d.mine.length === 1 ? d.mine[0] : ''; // '' = looking at everything
+const pinSteps = d => ({ plow: ['plow'], walk: ['walk'] })[jobOf(d)] || ['salt', 'plow'];
 function pinOf(d, s) {
   const k = pinSteps(d).find(q => s.steps[q].at || gpsDone(s.steps[q]));
   return k ? { k, gps: !s.steps[k].at } : null;
@@ -973,7 +974,7 @@ function fitRoute(r) {
 // or by area in the order of the book. The choice is remembered on the tablet.
 const myDoes = () => { const st = (ui.snow && ui.snow.my_steps) || []; return tablet() ? ui.me.truck.does : st.includes('plow') ? 'plow' : st[0] || ''; };
 const listBy = () => localStorage.getItem('jwgcrew.listBy') === 'area' ? 'area' : 'own';
-const listToggle = () => `<div class="seg"><button class="${listBy() === 'own' ? 'on' : ''}" data-act="list-by" data-v="own">${['salt', 'walk'].includes(myDoes()) ? "What's left" : 'By tractor'}</button><button class="${listBy() === 'area' ? 'on' : ''}" data-act="list-by" data-v="area">By area</button></div>`;
+const listToggle = () => `<div class="seg"><button class="${listBy() === 'own' ? 'on' : ''}" data-act="list-by" data-v="own">${['salt', 'walk'].includes(myDoes()) || mapData().open ? "What's left" : 'By tractor'}</button><button class="${listBy() === 'area' ? 'on' : ''}" data-act="list-by" data-v="area">By area</button></div>`;
 
 // Why this person can't tick anything, and the button that fixes it. null = they can (or it's a truck tablet).
 function cantTick(d) {
@@ -1065,8 +1066,8 @@ function mapCard(d) {
     const edit = ui.sections && ui.sections.can_edit;
     const note = s.note || edit ? `<div class="mc-usual mc-sn"><span>${s.note ? `Note: <b>${esc(s.note)}</b>` : 'No note for this site'}</span>${edit ? `<button data-act="note-edit" data-id="${esc(s.id)}">${s.note ? 'Change' : 'Add a note'}</button>` : ''}</div>` : '';
     const doneBtns = can.map(k => `<button class="btn mc-done" data-act="map-done" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DID_WORD[k]}</button>`).join('');
-    // Started it but the truck went empty: one tap, here or on a site GPS already calls salted.
-    const ran = (d.L.depots || []).length > 0 && can.includes('salt') && !s.steps.salt.skip && (here || c.gps) ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(s.id)}">Ran out of salt</button>` : ''; // off until db/023 is run
+    // Started it but the truck went empty: one tap, here or on a site GPS already calls salted. Anywhere else it is under More.
+    const ran = (d.L.depots || []).length > 0 && can.includes('salt') && !s.steps.salt.skip ? `<button class="mc-dir" data-act="ran-out" data-id="${esc(s.id)}">Ran out of salt</button>` : '';
     const redo = s.steps.salt.skip && s.steps.salt.skip.reason === RAN_OUT ? `<p class="mc-note">Ran out of salt here at ${time(s.steps.salt.skip.at)}. Go back and finish it.</p>` : '';
     const no = cantTick(d);
     // The card is the name and the button; everything else is behind More, so the map and the list get the room (tablets too).
@@ -1077,7 +1078,7 @@ function mapCard(d) {
       ${slim ? (s.note ? `<div class="mc-usual"><span>Note: <b>${esc(s.note)}</b></span></div>` : '') : `<div class="mc-steps">${status}</div>${note}${usualLine(s)}${visitLines(s)}`}
       ${redo}${d.open ? '' : `<p class="mc-note">${start.length ? 'No run is on. Your tick starts tonight\'s run for everyone.' : d.S.callout ? 'The last run is over.' : 'No run is on.'}</p>`}
       ${doneBtns ? `<div class="mc-btns">${doneBtns}${moreBtn}</div>` : no ? `<p class="mc-note">${no.title}. ${no.text}</p><div class="mc-btns">${no.btn}</div>` : ''}
-      ${slim ? ran ? `<div class="mc-small">${ran}</div>` : '' : `<div class="mc-small">${ran}${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
+      ${slim ? ran && (here || c.gps) ? `<div class="mc-small">${ran}</div>` : '' : `<div class="mc-small">${ran}${again.map(k => `<button class="mc-dir" data-act="again-do" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>${DONE_WORD[k]} again</button>`).join('')}${
         cant ? `<button class="mc-dir" data-act="skip-ask" data-id="${esc(s.id)}" data-step="${cant}">Can't do it</button>` : ''}${
         skipped ? `<button class="mc-dir" data-act="skip-undo" data-id="${esc(s.id)}" data-step="${skipped}">${s.steps[skipped].skip.reason === RAN_OUT ? 'It was finished' : 'Undo "can\'t do it"'}</button>` : ''}${
         ticked.map(k => `<button class="mc-dir" data-act="un-ask" data-id="${esc(s.id)}" data-step="${k}"${calm ? ' disabled' : ''}>Undo ${DONE_WORD[k].toLowerCase()}${s.steps[k].again ? ' again' : ''}</button>`).join('')}<button class="mc-dir" data-act="map-route">Directions</button>${split() ? '' : '<button class="mc-dir" data-act="map-all">Show all sites</button>'}</div>`}</div>`;
@@ -1122,7 +1123,7 @@ function mapList(d) {
   // Needs you now, then waiting (a salt truck's sites that aren't plowed yet), then the rest, then done.
   const pl = planFor(d), stop = x => pl ? pl.ids.indexOf(x.s.id) : -1, turn = (p, q) => (stop(p) + 1 || 99) - (stop(q) + 1 || 99);
   const restRank = x => x.left.length ? (x.wait ? 1 : 0) : x.s.done_at || x.mineDone || x.gps ? 3 : 2;
-  const rank = x => { const l = litOf(x.s.id); return l && l.rank !== undefined ? l.rank : (ranks[x.s.id] = restRank(x)); }; // a lit row stays put
+  const rank = x => { const l = litOf(x.s.id); return l && l.rank !== undefined ? l.rank : (ranks[x.s.id] = (d.open ? jobRank : restRank)(x)); }; // a lit row stays put
   const order = xs => xs.map((x, i) => ({ x, i, r: rank(x), m: far(x) })).sort((p, q) => p.r - q.r || (p.r ? 0 : turn(p.x, q.x)) || (p.r < 2 ? p.m - q.m : 0) || p.i - q.i).map(o => o.x);
   const count = (n, of, word) => d.open ? `${n} of ${of} ${word}` : `${of} site${of === 1 ? '' : 's'}`;
   const row = x => {
@@ -1135,23 +1136,36 @@ function mapList(d) {
       : x.gps && !x.left.length ? '<span class="ml-end gps"><b>GPS</b>Not ticked</span>' : x.wait ? '<span class="ml-end wait">Not plowed</span>' : stop(x) >= 0 ? `<span class="ml-end stop"><i>${stop(x) + 1}</i></span>` : x.left.length ? '<span class="ml-end need">Needs you</span>' : x.skip ? '<span class="ml-end skip">Skipped</span>' : x.mineDone ? '<span class="ml-end ok">Yours done</span>' : '';
     return `<button class="ml${sel === s.id ? ' on' : ''}${x.left.length ? ' left' : s.done_at || x.mineDone ? ' ok' : x.gps ? ' gps' : ''}${lit ? lit.cls : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="sn-code" style="background:${g ? g[2] : '#566'}">${esc(s.code)}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `${who}${now}${why}<span class="ml-steps">${pills}</span>`}</span>${lit ? lit.icon : end}</button>`;
   };
-  // A salt driver's row: the same pin, colour, word and number as on the map, so the two read as one. Salted is solid blue and crossed out.
-  const salter = d.open && d.mine.includes('salt') && !d.mine.includes('plow');
-  const saltRow = x => {
-    const s = x.s, st = s.steps, lit = litRow(s.id), p = pinOf(d, s), k = p ? p.k : 'none', n = stop(x) + 1, isNow = s.now && s.now.length ? ` · ${esc(s.now[0].truck)} here now` : '';
-    const word = k === 'salt' ? p.gps ? 'Salted (GPS)' : `Salted ${time(st.salt.at)}` : x.s.steps.salt.skip && st.salt.skip.reason === RAN_OUT ? 'Ran out of salt, go back' : x.skip && x.skip.k === 'salt' ? `Can't salt: ${esc(x.skip.reason)}`
-      : !st.salt.need ? 'No salt here' : x.wait ? 'Not plowed yet' : k === 'plow' ? 'Plowed. Needs salt' : 'Needs salt';
-    return `<button class="ml mr mr-${k}${sel === s.id ? ' on' : ''}${lit ? lit.cls : ''}" data-act="map-pick" data-id="${esc(s.id)}"><span class="mk mk-${k}${p && p.gps ? ' g' : ''}"${p ? ` style="--pin:${PIN[k][1]}"` : ''}>${p ? PIN[k][0] : ''}${n ? `<b>${n}</b>` : ''}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `<em class="mr-w">${word}${isNow}</em>`}</span>${lit ? lit.icon : ''}</button>`;
+  // While a run is on, everyone's list is about their own job: what to do on top, what is done at the very bottom (solid colour, crossed out).
+  // Each row has the same pin, colour and number as on the map. What the others did there is a small word after it.
+  const job = jobOf(d), salter = job === 'salt', TODO = { plow: 'Needs plowing', walk: 'Needs walks', salt: 'Needs salt' };
+  const did = (s, k) => !!s.steps[k].at || gpsDone(s.steps[k]), saltRun = d.S.callout && d.S.callout.kind === 'salt';
+  const all3 = x => did(x.s, 'salt') ? 3 : did(x.s, 'plow') ? x.s.steps.salt.need ? 1 : 3 : 0; // nobody's job in particular: how far along the site is
+  const jobRank = x => !job ? all3(x) : !x.s.steps[job].need ? 2 : did(x.s, job) && !x.left.length ? 3 : !x.left.length ? 2
+    : x.wait || (job === 'plow' && d.own.length && !d.own.some(o => o.s.id === x.s.id)) ? 1 : 0;
+  const jobRow = x => {
+    const s = x.s, st = s.steps, lit = litRow(s.id), p = pinOf(d, s), k = p ? p.k : 'none', n = stop(x) + 1, end = jobRank(x) === 3;
+    const on = job || (did(s, 'salt') ? 'salt' : did(s, 'plow') ? 'plow' : ''), skip = job ? st[job].skip : x.skip;
+    const main = job && !st[job].need ? `No ${job === 'walk' ? 'walks' : job === 'plow' ? 'plowing' : 'salt'} here`
+      : on && did(s, on) ? `${DONE_WORD[on]}${st[on].at ? ` ${time(st[on].at)}` : ' (GPS)'}${!job && on === 'plow' && st.salt.need ? '. Needs salt' : ''}`
+      : skip && skip.reason === RAN_OUT ? 'Ran out of salt, go back' : skip ? `${CANT[job || skip.k][0].toUpperCase() + CANT[job || skip.k].slice(1)}: ${esc(skip.reason)}`
+      : salter ? x.wait ? 'Not plowed yet' : k === 'plow' ? 'Plowed. Needs salt' : 'Needs salt' : job ? TODO[job] : saltRun ? 'Needs salt' : 'Not plowed yet';
+    const whose = job === 'plow' && !end && sec && sec.map[s.id] && sec.map[s.id] !== myId ? `${esc(secName(sec.map[s.id]))}'s site` : '';
+    const more = salter ? '' : ['plow', 'walk', 'salt'].filter(q => q !== on && st[q].need && did(s, q) && !(on === 'salt' && q === 'plow')).map(q => ({ plow: 'plowed', walk: 'walks done', salt: 'salted too' })[q]).join(', ');
+    const extra = [whose, more, s.now && s.now.length ? `${esc(s.now[0].truck)} here now` : ''].filter(Boolean).join(' · ').replace(/^[a-z]/, c => c.toUpperCase());
+    return `<button class="ml mr mr-${k}${end ? ' mr-end' : ''}${sel === s.id ? ' on' : ''}${lit ? lit.cls : ''}"${p ? ` style="--pin:${PIN[k][1]}"` : ''} data-act="map-pick" data-id="${esc(s.id)}"><span class="mk mk-${k}${p && p.gps ? ' g' : ''}">${p ? PIN[k][0] : ''}${n ? `<b>${n}</b>` : ''}</span><span class="ml-body"><span class="ml-name">${esc(s.name)}</span>${lit ? lit.text : `<em class="mr-w">${main}${extra ? `<small>${extra}</small>` : ''}</em>`}</span>${lit ? lit.icon : ''}</button>`;
   };
-  const line = salter ? saltRow : row;
+  const line = d.open ? jobRow : row;
   let body;
   if (by === 'area') body = SNOW_GROUPS.map(([g, name, color]) => {
     const xs = d.sites.filter(x => x.s.group === g);
     return xs.length ? `<div class="ml-h"><b><span class="sn-dot" style="background:${color}"></span>${esc(name)}</b><span>${count(xs.filter(x => x.s.done_at).length, xs.length, 'done')}</span></div>` + xs.map(line).join('') : '';
   }).join('');
-  else if (salter) { // what to go and salt, in route order; then what the plows haven't done; what is salted is at the very bottom
-    const xs = order(d.sites), names = ['Go salt these', 'Wait, not plowed yet', 'Not on your list', 'Salted, all done'];
-    const drive = pl ? ` · ${Math.max(1, Math.round(pl.minutes + (pl.leg ? pl.leg.minutes : 0)))} min` : '';
+  else if (d.open) {
+    const names = { salt: ['Go salt these', 'Wait, not plowed yet', 'Not on your list', 'Salted, all done'], walk: ['Do these walks', '', 'Not on your list', 'Walks done'],
+      plow: [d.ownAny && !d.own.length ? 'Yours are done, these are left' : 'Go plow these', 'Other tractors\' sites', 'Not on your list', 'Plowed, all done'],
+      '': [saltRun ? 'Not salted yet' : 'Not plowed yet', 'Plowed, needs salt', '', saltRun ? 'Salted, all done' : 'All done'] }[job];
+    const xs = order(d.sites), drive = pl ? ` · ${Math.max(1, Math.round(pl.minutes + (pl.leg ? pl.leg.minutes : 0)))} min` : '';
     body = xs.map((x, i) => (i && rank(xs[i - 1]) === rank(x) ? '' : `<div class="ml-h mr-h"><b>${names[rank(x)]}</b><span>${xs.filter(q => rank(q) === rank(x)).length}${rank(x) ? '' : drive}</span></div>`) + line(x)).join('');
   }
   else if (!sec || !Object.keys(sec.map).length || ['salt', 'walk'].includes(myDoes())) body = order(d.sites).map(row).join('');
@@ -1163,7 +1177,6 @@ function mapList(d) {
       return `<div class="ml-h${id && id === myId ? ' me' : ''}"><b>${id && id === myId ? 'Your sites' : id ? esc(secName(id)) : 'No usual tractor'}</b><span>${count(xs.filter(x => !x.s.steps.plow.need || x.s.steps.plow.at).length, xs.length, 'plowed')}</span></div>` + order(xs).map(row).join('');
     }).join('');
   }
-  if (pl && body && by === 'own' && !salter) body = `<p class="ml-plan"><b>Your route</b><span>${pl.ids.length} stop${pl.ids.length === 1 ? '' : 's'}, about ${Math.max(1, Math.round(pl.minutes + (pl.leg ? pl.leg.minutes : 0)))} min driving</span></p>` + body;
   const stag = geo.listFresh; geo.listFresh = false;
   return body ? `<div class="mc-list${stag ? ' stag' : ''}" id="mc-list">${body}</div>` : '';
 }

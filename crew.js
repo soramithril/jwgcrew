@@ -68,6 +68,23 @@ async function rpc(fn, args) {
   throw new Error(error.message.replace(/\bBarb\b/g, 'the office').replace(/\btruck\b/g, 'vehicle')); // older messages from the database name her, and say truck
 }
 
+// The snow list, the map and the sections, in one call that only brings back what changed (db/026). The phone keeps every piece
+// with its fingerprint and sends the fingerprints along, so 15 devices open all night stay far under the free plan's limit.
+const kept = { snow: { v: {}, d: {} }, map: { v: {}, d: {} }, sections: { v: {}, d: {} } };
+async function changed(names) {
+  const got = await rpc('tc_changed', { p_device_key: DEVICE, p_truck: tablet(), p_ask: Object.fromEntries(names.map(n => [n, kept[n].v])) });
+  for (const n of names) { Object.assign(kept[n].v, got[n].v); Object.assign(kept[n].d, got[n].d); }
+  const out = {};
+  for (const n of names) {
+    const d = structuredClone(kept[n].d); // a copy: the screens change theirs (ticks waiting for signal)
+    out[n] = d;
+    if (n !== 'snow') continue;
+    d.sites = d.order.map(id => d['site:' + id]);
+    for (const k of Object.keys(d)) if (k === 'order' || k.startsWith('site:')) delete d[k];
+  }
+  return out;
+}
+
 // A truck tablet: set up as a truck, not a person. It only ever sees the snow list and map.
 const tablet = () => !!(ui.me && ui.me.truck);
 // A truck tablet, or any wide screen held sideways, shows one screen: the map with the list of sites beside it. A phone stacks the same three: map, card, list.
@@ -310,10 +327,11 @@ function showSnow() {
 }
 
 let secAt = 0;
-function loadSections() {
-  if (Date.now() - secAt < 60000) return;
+function gotSections(got) {
   secAt = Date.now();
-  rpc('tc_sections', { p_device_key: DEVICE }).then(got => { if (got) { if (LINK) got.can_edit = false; ui.sections = got; if (ui.view === 'snow') render(); } }, () => { secAt = 0; });
+  if (!got.trucks) return; // a phone that isn't set up has none
+  if (LINK) got.can_edit = false;
+  ui.sections = got;
 }
 
 // Pop-ups live in their own layer over the app, so a redraw of the screen never cuts one off. Each slides in, waits, and slides away.
@@ -484,11 +502,12 @@ async function flushQueue() {
 let snowSeq = 0;
 async function loadSnow() {
   const n = ++snowSeq;
-  loadSections();
   await flushQueue();
   if (n !== snowSeq) return;
   try {
-    const got = (await rpc(tablet() ? 'tc_truck_snow' : 'tc_snow_list', { p_device_key: DEVICE })) || { none: true };
+    const all = await changed(['snow', ...(ui.snowMap ? ['map'] : []), ...(Date.now() - secAt >= 60000 ? ['sections'] : [])]), got = all.snow;
+    if (all.sections) gotSections(all.sections);
+    if (all.map) gotLive(all.map);
     if (n !== snowSeq) return;
     tickNews(ui.snow, got);
     ui.snow = applyQueue(got);
@@ -607,10 +626,11 @@ function track() {
   }
 }
 
+function gotLive(got) { ++liveSeq; ui.live = got; geo.got = Date.now(); try { track(); } catch (e) {} }
 let liveSeq = 0; // a request cut off by leaving the app can't put an error over a newer answer
 async function loadLive() {
   const n = ++liveSeq;
-  try { const got = await rpc(tablet() ? 'tc_truck_map' : 'tc_live_map', { p_device_key: DEVICE }); if (n !== liveSeq) return; ui.live = got; geo.got = Date.now(); try { track(); } catch (e) {} } catch (e) { if (n !== liveSeq || ui.view !== 'snow' || !ui.snowMap) return; ui.err = e.message; }
+  try { const { map } = await changed(['map']); if (n !== liveSeq) return; gotLive(map); } catch (e) { if (n !== liveSeq || ui.view !== 'snow' || !ui.snowMap) return; ui.err = e.message; }
   if (ui.view === 'snow' && ui.snowMap) render();
 }
 
@@ -1917,7 +1937,7 @@ document.addEventListener('change', onField);
 setInterval(() => { if (['home', 'snow'].includes(ui.view) && !ui.busy) render(); }, 15000);
 // The snow list: every 20 seconds while a run is on (so a tick reaches everyone quickly), every minute otherwise.
 let snowTick = 0;
-setInterval(() => { const on = ui.snow && ui.snow.callout && !ui.snow.callout.closed_at; if (ui.view === 'snow' && !ui.busy && (on || ++snowTick % 3 === 0)) loadSnow(); }, 20000);
+setInterval(() => { const on = ui.snow && ui.snow.callout && !ui.snow.callout.closed_at; if (ui.view === 'snow' && document.visibilityState === 'visible' && !ui.busy && (on || ++snowTick % 3 === 0)) loadSnow(); }, 20000);
 // Signal is back: send the waiting ticks, and load again whatever failed.
 addEventListener('online', () => {
   if (ui.view === 'snow') { loadSnow(); if (ui.snowMap) mapAgain(); return; }
@@ -1931,7 +1951,7 @@ setInterval(loadWx, 960000); // the weather picture: every 15 minutes
 // Live: every 30 s. Resting: every 2 minutes (the spots only change every 5 anyway), which also notices when it goes live.
 setInterval(() => {
   if (ui.view !== 'snow' || !ui.snowMap || document.visibilityState !== 'visible' || ui.busy) return;
-  if ((ui.live && ui.live.live) || Date.now() - geo.got >= 115000) loadLive();
+  if (Date.now() - geo.got >= (ui.live && ui.live.live ? 28000 : 115000)) loadLive(); // the list brings the map along, so this is for when it didn't
 }, 30000);
 // Nobody has to close and reopen for an update: an app that is open looks for a new version every minute (one tiny file) and loads it by itself.
 const checkUpdate = () => { if (!IOS || STANDALONE || LINK) navigator.serviceWorker.getRegistration().then(r => r && r.update()); };

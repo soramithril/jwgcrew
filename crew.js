@@ -8,7 +8,10 @@ const db = supabase.createClient(JWG.url, JWG.key, { auth: { persistSession: fal
 // A phone too old to make one gets a plain "too old" screen instead of a blank page.
 const OLD_PHONE = !(window.crypto && crypto.randomUUID);
 if (!OLD_PHONE && !localStorage.getItem('jwgcrew.device')) localStorage.setItem('jwgcrew.device', crypto.randomUUID());
-const DEVICE = localStorage.getItem('jwgcrew.device');
+// A link made for one person (jwgcrew.app/#snow=…): only the snow sites, nothing to set up. The link is the key, and this phone's own key is left alone.
+const LINK = (location.hash.match(/^#snow=([0-9a-f-]{36})$/) || [])[1];
+const DEVICE = LINK || localStorage.getItem('jwgcrew.device');
+if (LINK) document.querySelector('link[rel=manifest]').remove(); // so "Add to Home Screen" keeps this link
 
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const STANDALONE = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -69,10 +72,10 @@ async function rpc(fn, args) {
 const tablet = () => !!(ui.me && ui.me.truck);
 // A truck tablet, or any wide screen held sideways, shows one screen: the map with the list of sites beside it. A phone stacks the same three: map, card, list.
 const WIDE = matchMedia('(min-width:900px) and (orientation:landscape) and (min-height:600px)');
-const split = () => tablet() || WIDE.matches;
+const split = () => (tablet() && !LINK) || WIDE.matches;
 // A phone held sideways (worn on the chest, or in a dash mount): the map on the left, what to do next on the right.
 const LAND = matchMedia('(orientation:landscape) and (max-height:520px)');
-const land = () => !tablet() && LAND.matches;
+const land = () => (!tablet() || !!LINK) && LAND.matches;
 // Night colours from 5 pm to 7 am, so the screen doesn't glare in a dark cab.
 // While testing, Day or Night can be picked by hand (Clock screen, and Switch truck on the test tablet).
 const lightPick = () => { const v = localStorage.getItem('jwgcrew.light'); return v === 'day' || v === 'night' ? v : ''; };
@@ -107,7 +110,11 @@ async function loadMe() {
   if (s === 'revoked') ui.view = 'revoked';
   ui.err = '';
   if (s === 'active' && tablet()) {
-    if (!ui.testTrucks) rpc('tc_test_trucks', { p_device_key: DEVICE }).then(t => { ui.testTrucks = t || []; if (ui.testTrucks.length) render(); }, () => {});
+    if (!ui.testTrucks) rpc('tc_test_trucks', { p_device_key: DEVICE }).then(t => {
+      ui.testTrucks = t || []; if (!ui.testTrucks.length) return;
+      if (LINK && !localStorage.getItem('jwgcrew.linkPicked')) ui.view = 'tswitch'; // the first time: which vehicle are you in
+      render();
+    }, () => {});
     if (!['snow', 'tswitch', 'section', 'sitenote'].includes(ui.view)) { ui.view = 'snow'; ui.snow = { loading: true }; loadSnow(); showMap(true); return; }
   } else if (s === 'active' && setup.includes(ui.view)) ui.view = 'home';
   render();
@@ -306,7 +313,7 @@ let secAt = 0;
 function loadSections() {
   if (Date.now() - secAt < 60000) return;
   secAt = Date.now();
-  rpc('tc_sections', { p_device_key: DEVICE }).then(got => { if (got) { ui.sections = got; if (ui.view === 'snow') render(); } }, () => { secAt = 0; });
+  rpc('tc_sections', { p_device_key: DEVICE }).then(got => { if (got) { if (LINK) got.can_edit = false; ui.sections = got; if (ui.view === 'snow') render(); } }, () => { secAt = 0; });
 }
 
 // Pop-ups live in their own layer over the app, so a redraw of the screen never cuts one off. Each slides in, waits, and slides away.
@@ -1414,9 +1421,10 @@ const SCREENS = {
     <div class="names">${ui.setupTrucks.map((t, i) => `<button class="who" data-act="tpick" data-i="${i}"><b>${esc(t.name)}</b><span class="sp"></span><span class="muted">${JOB[t.does]}</span></button>`).join('')}</div>
     ${SP()}${foot(btn('names', 'Back', 'ghost sm'))}`,
 
-  tswitch: () => hero('jwg-truck', 'slate', 'Testing', 'Switch this tablet to which truck?', `It is ${esc(ui.me.truck.name)} now. Only this test tablet can switch.`) + `
+  tswitch: () => (LINK ? hero('jwg-truck', 'slate', 'Snow sites', 'Which vehicle are you in?', 'Then the map knows which one is you.')
+    : hero('jwg-truck', 'slate', 'Testing', 'Switch this tablet to which truck?', `It is ${esc(ui.me.truck.name)} now. Only this test tablet can switch.`)) + `
     <div class="names">${ui.testTrucks.map((t, i) => `<button class="who${t.id === ui.me.truck.id ? ' on' : ''}" data-act="tswitch-pick" data-i="${i}"><b>${esc(t.name)}</b><span class="sp"></span><span class="muted">${JOB[t.does]}</span></button>`).join('')}</div>
-    ${lightBtn()}${SP()}${foot(btn('tswitch-back', 'Back', 'ghost sm'))}`,
+    ${LINK ? '' : lightBtn()}${SP()}${LINK && !localStorage.getItem('jwgcrew.linkPicked') ? '' : foot(btn('tswitch-back', 'Back', 'ghost sm'))}`,
 
   section: () => {
     const s = ui.snow && ui.snow.sites && ui.snow.sites.find(x => x.id === ui.secPick), cur = (ui.sections.map[ui.secPick]) || '';
@@ -1568,7 +1576,7 @@ const SCREENS = {
   },
 
   // Three steps per site: Plow (tractors), Walks (sidewalk pickups), Salt (salt trucks). Only a press of the button ticks a step; a truck's GPS stop shows as "here", not as done.
-  snow: () => mapView() + tabs('snow'),
+  snow: () => mapView() + (LINK && ui.testTrucks ? foot(btn('tswitch', `${esc(ui.me.truck.name)} · Change`, 'ghost sm')) : tabs('snow')),
 
   timeoff: () => {
     const STATUS = { pending: '<span class="pill p-org">Waiting</span>', approved: "<span class=\"pill p-ok\">OK'd</span>", denied: "<span class=\"pill p-bad\">Not OK'd</span>" };
@@ -1676,6 +1684,7 @@ const ACTS = {
   'tswitch-pick': async el => {
     const t = ui.testTrucks[el.dataset.i];
     try { const me = await rpc('tc_test_switch', { p_device_key: DEVICE, p_truck: t.id }); ++meSeq; ui.me = me; } catch (e) { ui.err = e.message; render(); return; }
+    if (LINK) localStorage.setItem('jwgcrew.linkPicked', '1');
     Object.assign(geo, { sel: null, skip: null, ask: null, unask: null, undo: null, here: null, route: null, fitted: false }); // nothing carries over from the other truck
     ui.snow = { loading: true }; showSnow();
   },

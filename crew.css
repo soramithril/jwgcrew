@@ -618,3 +618,4 @@ html.night .ml.gps{border-color:#5cc9de}html.night .ml-end.gps{color:#7bd8ea}
 .s.full.land .ml-plan{flex-wrap:nowrap;white-space:nowrap;align-items:center}.s.full.land .ml-h.me{display:none}
 .s.full.land .ml{min-height:48px;padding:4px 10px}.s.full.land .ml-steps{display:none}.s.full.land .ml-end.stop i{width:32px;height:32px;font-size:16px}
 .s.full.land .tab{min-height:40px;padding:0 0 4px;font-size:13px;justify-content:center}.s.full.land .tab svg{display:none}
+.s.full.land .foot>.btn{min-height:44px;padding:6px 14px;font-size:16px}

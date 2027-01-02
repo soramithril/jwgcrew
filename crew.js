@@ -532,7 +532,7 @@ async function takeBack(id, step, kind) {
 const MAPLIB = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.2/dist/maplibre-gl';
 // Few colours, each with one meaning. Sites: orange = still needs you, green = done, grey = someone else's job.
 // Trucks are all one dark colour (the label says who and what); yours is bright blue, like "you are here".
-const C = { need: '#ea580c', done: '#17a45c', todo: '#9aa6a0', truck: '#1a3127', me: '#2563eb', gps: '#0e7490' };
+const C = { need: '#ea580c', done: '#17a45c', todo: '#9aa6a0', truck: '#1a3127', me: '#2563eb' };
 const DONE_WORD = { plow: 'Plowed', walk: 'Walks done', salt: 'Salted' };
 const YARD_PT = [44.40399, -79.69155], YARD_M = 250, STALE_MIN = 120, GONE_H = 12;
 const geo = { map: null, el: null, ready: false, fitted: false, loading: null, got: 0, sel: null, undo: null, night: false, lock: null, route: null };
@@ -639,12 +639,18 @@ function whereIs(d, x) {
   const at = x.t.driving && x.t.speed >= 15 ? null : d.sites.map(q => ({ q, m: metres([x.t.lat, x.t.lng], q.ll) })).filter(q => q.m <= HERE_M).sort((a, b) => a.m - b.m)[0];
   return at ? `at ${at.q.s.name}` : x.t.driving ? 'driving' : '';
 }
+// What has happened at a site, for its pin: orange P = plowed, blue S = salted, an empty pin = not plowed yet.
+// A walks crew sees purple W instead. gps: seen by GPS, nobody pressed it (a dashed edge).
+const PIN = { plow: ['P', '#e8750a', 'Plowed'], salt: ['S', '#1d6bf0', 'Salted'], walk: ['W', '#7c3aed', 'Walks done'] };
+const pinSteps = d => d.mine.includes('walk') && !d.mine.includes('plow') && !d.mine.includes('salt') ? ['walk'] : ['salt', 'plow'];
+function pinOf(d, s) {
+  const k = pinSteps(d).find(q => s.steps[q].at || gpsDone(s.steps[q]));
+  return k ? { k, gps: !s.steps[k].at } : null;
+}
 function geojson(d) {
   const f = (ll, p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll[1], ll[0]] }, properties: p });
-  const sites = d.sites.map(x => f(x.ll, { id: x.s.id, name: x.s.name,
-    plow: !!(x.s.steps.plow.at || x.s.steps.plow.auto), walk: !!(x.s.steps.walk.at || x.s.steps.walk.auto), salt: !!(x.s.steps.salt.at || x.s.steps.salt.auto),
-    state: x.left.length ? 'need' : x.mineDone || x.s.done_at ? 'done' : x.gps ? 'gps' : 'todo',
-    color: x.gps && !x.left.length && !x.mineDone ? C.gps : x.left.length || !(x.mineDone || x.s.done_at) ? (SNOW_GROUPS.find(q => q[0] === x.s.group) || [])[2] || '#8a94a6' : C.done }));
+  const sites = d.sites.map(x => { const p = pinOf(d, x.s); return f(x.ll, { id: x.s.id, name: x.s.name, pin: p ? `pin-${p.k}${p.gps ? '-gps' : ''}` : 'pin-none',
+    step: p ? p.k : 'none', word: p ? PIN[p.k][2] : 'Not yet', sort: p ? p.k === 'plow' ? 3 : 2 : 1 }); });
   // A bubble opens toward the middle of the map, so it doesn't run off the edge or under the buttons.
   const side = x => geo.map && geo.map.project([x.t.lng, x.t.lat]).x > geo.map.getContainer().clientWidth * .5 ? 'left' : 'right';
   const trucks = d.trucks.map(x => f([x.t.lat, x.t.lng], {
@@ -673,13 +679,14 @@ const VEHICLE = {
   walk: c => `<g ${OUT}><rect x="21" y="6" width="22" height="52" rx="7" fill="${c}"/></g>${GLASS} x="24.500" y="19" width="15" height="7" rx="2"/>${GLASS} x="24.500" y="31" width="15" height="4" rx="1.500"/><rect x="25" y="39" width="14" height="15" rx="2" fill="#000" opacity=".28"/>`,
 };
 const ME_SVG = `<path d="M32 5 54 56 32 45 10 56Z" fill="${C.me}" stroke="#fff" stroke-width="4.5" stroke-linejoin="round"/>`;
-const CHECK = '<path d="M7 16.5l6 6 12-13" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>';
 
 async function buildLayers() {
   const N = geo.night, m = geo.map, bold = ['Noto Sans Bold'], d = geojson(mapData());
   const halo = N ? '#0f1d17' : '#fff', ring = N ? '#0f1d17' : '#fff';
   const pics = { 'jwg-plow': await svgImage(64, 64, VEHICLE.plow('#f59e0b')), 'jwg-salt': await svgImage(64, 64, VEHICLE.salt('#3b82f6')), 'jwg-walk': await svgImage(64, 64, VEHICLE.walk('#8b5cf6')),
-    'jwg-other': await svgImage(64, 64, VEHICLE.walk(N ? '#7d9b8e' : '#466357')), 'jwg-me': await svgImage(64, 64, ME_SVG), 'jwg-check': await svgImage(32, 32, CHECK) };
+    'jwg-other': await svgImage(64, 64, VEHICLE.walk(N ? '#7d9b8e' : '#466357')), 'jwg-me': await svgImage(64, 64, ME_SVG), 'pin-none': await svgImage(72, 72, `<circle cx="36" cy="36" r="17" fill="${N ? '#1f3a2e' : '#fff'}" stroke="${N ? '#b9c9c1' : '#55635c'}" stroke-width="6"/>`) };
+  for (const k in PIN) for (const gps of [false, true]) pics[`pin-${k}${gps ? '-gps' : ''}`] = await svgImage(72, 72, `<circle cx="36" cy="36" r="33" fill="${PIN[k][1]}"/><circle cx="36" cy="36" r="29" fill="none" stroke="#fff" stroke-width="5"${gps ? ' stroke-dasharray="11 7.2"' : ''}/>
+    <text x="36" y="49.500" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="900" font-size="37" fill="#fff">${PIN[k][0]}</text>`);
   if (geo.ready || m !== geo.map || m.getSource('sites')) return; // built already, or the map was swapped while the pictures loaded
   for (const k in pics) if (!m.hasImage(k)) m.addImage(k, pics[k], { pixelRatio: 2 });
   // The bubble behind a machine's name: a rounded box that stretches to fit the words.
@@ -704,22 +711,13 @@ async function buildLayers() {
     const k = (performance.now() % 1700) / 1700;
     m.setPaintProperty('site-sel', 'circle-radius', 12 + k * 26); m.setPaintProperty('site-sel', 'circle-opacity', .5 * (1 - k));
   })();
-  m.addLayer({ id: 'site', type: 'circle', source: 'sites', paint: {
-    'circle-radius': z(['match', ['get', 'state'], 'need', 9, 'done', 7, 'gps', 7, 6], ['match', ['get', 'state'], 'need', 15, 'done', 12, 'gps', 12, 10]),
-    'circle-color': ['get', 'color'],
-    'circle-stroke-color': ['match', ['get', 'state'], 'need', N ? '#fff' : '#111', ring], 'circle-stroke-width': ['match', ['get', 'state'], 'need', 4, 2.5] } });
-  m.addLayer({ id: 'site-check', type: 'symbol', source: 'sites', filter: ['in', ['get', 'state'], ['literal', ['done', 'gps']]],
-    layout: { 'icon-image': 'jwg-check', 'icon-size': z(.55, .95), 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
-  // A dot under the pin for each confirmed step: plow amber, walks purple, salt blue (the list's colours).
-  [['plow', '#f59e0b', -10], ['walk', '#7c5cff', 0], ['salt', '#2f7bff', 10]].forEach(([k, color, dx]) =>
-    m.addLayer({ id: 'site-' + k, type: 'circle', source: 'sites', filter: ['all', ['==', ['get', k], true], ['!=', ['get', 'state'], 'done']],
-      paint: { 'circle-radius': z(3.5, 5), 'circle-color': color, 'circle-stroke-color': ring, 'circle-stroke-width': 1.5, 'circle-translate': [dx, big ? 20 : 15] } }));
-  // Sites go by the names the crew knows them by (the codes are only the list's index). Sites that need you: always,
-  // when it fits; the rest once you zoom in.
-  m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites',
-    filter: ['any', ['==', ['get', 'state'], 'need'], ['>=', ['zoom'], 13.5]],
-    layout: { 'text-field': ['get', 'name'], 'text-font': bold, 'text-size': big ? 20 : 15, 'text-anchor': 'top', 'text-offset': [0, 1.9], 'text-max-width': 10, 'text-optional': true },
-    paint: { 'text-color': N ? ['match', ['get', 'state'], 'need', '#ffb784', 'done', '#8fe0ae', '#b9c6be'] : ['match', ['get', 'state'], 'need', '#7a2e05', 'done', '#14532d', '#3d4a43'], 'text-halo-color': halo, 'text-halo-width': 2 } });
+  m.addLayer({ id: 'site', type: 'symbol', source: 'sites', layout: { 'icon-image': ['get', 'pin'], 'icon-size': z(big ? .9 : .72, big ? 1.35 : 1.15),
+    'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['get', 'sort'] } });
+  // Sites go by the names the crew knows them by (the codes are only the list's index), with what happened there under it.
+  m.addLayer({ id: 'site-label', type: 'symbol', source: 'sites', filter: ['any', ['!=', ['get', 'step'], 'none'], ['>=', ['zoom'], 12.5]],
+    layout: { 'text-field': ['format', ['get', 'name'], {}, '\n', {}, ['get', 'word'], { 'font-scale': .95, 'text-color': ['match', ['get', 'step'], 'plow', N ? '#ffb368' : '#b45309', 'salt', N ? '#8fbcff' : '#1550c0', 'walk', N ? '#c9b3ff' : '#6425d0', N ? '#b9c6be' : '#55635c'] }],
+      'text-font': bold, 'text-size': big ? 20 : 15, 'text-anchor': 'top', 'text-offset': [0, 1.35], 'text-max-width': 10, 'text-optional': true, 'symbol-sort-key': ['-', 0, ['get', 'sort']] },
+    paint: { 'text-color': N ? '#fff' : '#14241c', 'text-halo-color': halo, 'text-halo-width': 2 } });
   m.addLayer({ id: 'truck-me-ring', type: 'circle', source: 'trucks', filter: ['==', ['get', 'me'], true],
     paint: { 'circle-radius': 24, 'circle-color': C.me, 'circle-opacity': .18 } });
   m.addLayer({ id: 'truck', type: 'circle', source: 'trucks', filter: ['==', ['get', 'yard'], true], paint: {
@@ -1062,15 +1060,18 @@ function mapView() {
   const d = mapData();
   const head = !d.S || !d.S.callout ? 'Snow sites' : !d.open ? 'Last run' : d.mine.length ? (d.own.length ? `${d.own.length} left for you` : d.leftCount ? (d.ownAny ? `Yours done · ${d.leftCount} others left` : `${d.leftCount} left for you`) : 'All done for you')
     : `${d.S.sites.filter(s => s.done_at).length} of ${d.S.sites.length} done`;
-  const byGps = d.open ? d.sites.filter(x => x.gps).length : 0;
+  // The key to the pins, with how many of each: on the map, so nobody has to guess a colour.
+  const pins = d.sites.map(x => pinOf(d, x.s)), many = k => pins.filter(p => p && p.k === k).length, none = pins.filter(p => !p).length;
+  const key = pins.length ? `<div class="mp-key">${pinSteps(d).slice().reverse().map(k => `<span><i style="background:${PIN[k][1]}">${PIN[k][0]}</i>${PIN[k][2]}<b>${many(k)}</b></span>`).join('')}<span><i class="no"></i>Not yet<b>${none}</b></span></div>` : '';
   const live = L.live ? '<span class="mp-live">Live</span>' : L.synced_at ? `<span class="mp-rest">Updated ${time(L.synced_at)}</span>` : '';
   const undo = `${geo.undo && Date.now() < geo.undo.until ? `<div class="mc-undo${Date.now() - geo.undo.at < 700 ? ' in' : ''}"><span>${esc(geo.undo.name)}: ${geo.undo.kind === 'skip' ? CANT[geo.undo.step] : DONE_WORD[geo.undo.step].toLowerCase() + (geo.undo.kind === 'again' ? ' again' : '')}</span><button data-act="map-undo">Undo</button></div>` : ''}`;
   return `<div class="map-top"><b>${head}</b>${split() ? listToggle() : ''}</div>
     <div class="mapwrap">
       <div id="map-slot" class="map-slot"></div>
-      <div class="mp-state">${live}${byGps ? `<span class="mp-gps">${byGps} done by GPS</span>` : ''}${queue().length ? `<span class="mp-wait">${queue().length} tick${queue().length === 1 ? '' : 's'} waiting for signal</span>` : ''}</div>
+      <div class="mp-state">${live}${queue().length ? `<span class="mp-wait">${queue().length} tick${queue().length === 1 ? '' : 's'} waiting for signal</span>` : ''}</div>
       ${split() ? undo : ''}
       <div class="mp-btns">${d.me ? '<button data-act="map-me">Find me</button>' : ''}${split() ? '<button data-act="map-all">Show all</button>' : ''}</div>
+      ${key}
     </div>
     ${mapCard(d)}${split() ? '' : d.S ? listToggle() : ui.snow && ui.snow.none ? '<div class="mc"><p class="mc-line">No snow sites to show yet.</p></div>' : ''}${mapList(d)}${split() ? '' : undo}`;
 }

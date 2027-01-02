@@ -589,4 +589,7 @@ html.night .pop-in{background:#17382a;box-shadow:0 0 0 1px rgba(193,237,218,.22)
 .ml-steps i.g{border:2px dashed var(--c);color:var(--c);background:none}
 .ml.gps{border:2px dashed #0e7490;opacity:.9}.ml-end.gps{color:#0e7490}.ml-end.gps b{font-size:15px}
 html.night .ml.gps{border-color:#5cc9de}html.night .ml-end.gps{color:#7bd8ea}
-.mp-gps{background:#0e7490;color:#fff;border-radius:99px;padding:5px 12px;font-weight:800;font-size:14px}
+/* the key to the pins */
+.mp-key{position:absolute;z-index:3;left:12px;bottom:44px;display:flex;gap:4px 14px;padding:8px 14px;border-radius:99px;background:var(--card);color:var(--ink);font-weight:800;font-size:15px;box-shadow:0 2px 8px rgba(0,0,0,.3);pointer-events:none}
+.mp-key span{display:flex;align-items:center;gap:6px;white-space:nowrap}.mp-key i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;color:#fff;font-style:normal;font-size:13px;font-weight:900}.mp-key i.no{width:14px;height:14px;border:3px solid currentColor;color:inherit;opacity:.7}.mp-key b{font-weight:800;opacity:.75}
+@media (min-width:700px){.mp-key{font-size:20px;padding:10px 18px}.mp-key i{width:30px;height:30px;font-size:18px}}
